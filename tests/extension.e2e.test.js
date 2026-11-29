@@ -105,7 +105,7 @@ test('React state updates when filled from the isolated world', async () => {
   const s = await page.evaluate(() => window.reactState);
   assert.equal(s.firstName, 'Ada');
   assert.equal(s.email, 'ada@example.com');
-  assert.equal(s.country, '');  // profile from the import has no country -> left alone
+  assert.equal(s.country, 'US'); // country inferred from "TX" during import, matched to the dropdown
   assert.equal(s.auth, 'y');
   await page.close();
 });
