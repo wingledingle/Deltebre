@@ -1,0 +1,137 @@
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from denver_events.adapters.aggregators import devalue_unflatten
+from denver_events.adapters.base import event_from_jsonld
+from denver_events.adapters.venues import _date_range
+from denver_events.models import Event, Source
+from denver_events.normalize import (TZ, classify_categories, classify_price, clean_text, dedupe_key, infer_year,
+                                     merge_duplicates, parse_month_day, parse_time, text_says_free)
+
+SRC = Source("t", "Test", "https://example.org", "jsonld", "test")
+
+
+def ev(**kw):
+    base = dict(source="t", title="Thing", start=datetime(2026, 12, 5, 19, 0, tzinfo=TZ))
+    base.update(kw)
+    return Event(**base)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Free", True), ("FREE ADMISSION", True), ("Free and open to the public", True), ("No cover", True),
+    ("$0.00", True), ("Free parking available", False), ("Gluten-free dinner", False), ("$25", False),
+    ("Free jazz trio", False), ("", False),
+])
+def test_text_says_free(text, expected):
+    assert text_says_free(text) is expected
+
+
+def test_price_explicit_numbers_beat_defaults():
+    e = ev(price_text="$15 – $30")
+    classify_price(e, Source("s", "S", "", "x", "x", default_free=True))
+    assert (e.price_type, e.price_min, e.price_max, e.price_inferred) == ("paid", 15, 30, False)
+
+
+def test_price_zero_means_free():
+    e = ev(price_min=0.0, price_max=0.0)
+    classify_price(e, SRC)
+    assert e.price_type == "free" and e.price_text == "Free"
+
+
+def test_price_default_marked_inferred():
+    e = ev()
+    classify_price(e, Source("s", "S", "", "x", "x", default_free=False))
+    assert e.price_type == "paid" and e.price_inferred
+
+
+def test_price_unknown_when_nothing_known():
+    e = ev()
+    classify_price(e, SRC)
+    assert e.price_type == "unknown"
+
+
+def test_free_flag_with_paid_price_is_paid():
+    e = ev(is_free=True, price_min=20.0, price_max=20.0)
+    classify_price(e, SRC)
+    assert e.price_type == "paid"
+
+
+def test_pay_what_you_can_is_free():
+    e = ev(description="Pay what you can at the door.")
+    classify_price(e, SRC)
+    assert e.price_type == "free"
+
+
+@pytest.mark.parametrize("s,h,m", [("8 pm", 20, 0), ("Doors 7:30pm", 19, 30), ("noon", 12, 0), ("12 am", 0, 0),
+                                   ("10:15 a.m.", 10, 15)])
+def test_parse_time(s, h, m):
+    t = parse_time(s)
+    assert (t.hour, t.minute) == (h, m)
+
+
+def test_parse_month_day_with_year():
+    assert parse_month_day("Dec 31, 2026 at 4:30 pm") == date(2026, 12, 31)
+
+
+def test_infer_year_rolls_forward():
+    assert infer_year(1, 14, ref=date(2026, 11, 29)) == date(2027, 1, 14)
+    assert infer_year(11, 25, ref=date(2026, 11, 29)) == date(2026, 11, 25)
+
+
+def test_date_range_cross_month_and_same_month():
+    assert _date_range("Nov 25 – Dec 27, 2026") == (date(2026, 11, 25), date(2026, 12, 27))
+    assert _date_range("Dec 4 – 6, 2026") == (date(2026, 12, 4), date(2026, 12, 6))
+    assert _date_range("Dec 20, 2026 – Jan 3, 2027") == (date(2026, 12, 20), date(2027, 1, 3))
+
+
+def test_clean_text_strips_html_and_entities():
+    assert clean_text("<p>Rock &amp; roll<br>tonight&nbsp;!</p>") == "Rock & roll\ntonight !"
+
+
+def test_categories_from_title_and_aliases():
+    e = ev(title="Holiday Jazz Brunch", categories=["Live Music"])
+    classify_categories(e, SRC)
+    assert e.categories[0] == "Music" and "Holiday" in e.categories and "Food & Drink" in e.categories
+
+
+def test_dedupe_key_ignores_support_acts_and_punctuation():
+    a = ev(title="Tori Rose w/ Nicole Sophia + Christian Musso")
+    b = ev(title="TORI ROSE", start=datetime(2026, 12, 5, 20, 0, tzinfo=TZ))
+    assert dedupe_key(a) == dedupe_key(b)
+
+
+def test_merge_prefers_venue_source_and_keeps_provenance():
+    agg = ev(source="do303", title="Big Show", description="from aggregator", neighborhood="RiNo")
+    venue = ev(source="venue", title="Big Show", ticket_url="https://tix", source_id="1")
+    agg.price_type, venue.price_type = "free", "unknown"
+    out = merge_duplicates([agg, venue], {"venue": 3, "do303": 0})
+    assert len(out) == 1
+    m = out[0]
+    assert m.source == "venue" and m.neighborhood == "RiNo" and m.description == "from aggregator"
+    assert m.price_type == "free" and m.also_on[0]["source"] == "do303"
+
+
+def test_jsonld_offers_and_location():
+    o = {"@type": "MusicEvent", "name": "Show", "startDate": "2026-12-03T19:00:00-07:00",
+         "location": {"@type": "Place", "name": "Hall", "address": {"streetAddress": "1 Main", "addressLocality": "Denver"},
+                      "geo": {"latitude": "39.7", "longitude": "-104.9"}},
+         "offers": [{"@type": "Offer", "price": "33", "url": "https://t"}, {"price": "45"}]}
+    e = event_from_jsonld(o, SRC)
+    assert (e.venue, e.address, e.price_min, e.price_max, e.ticket_url, e.lat) == ("Hall", "1 Main, Denver", 33, 45, "https://t", 39.7)
+
+
+def test_jsonld_skips_online():
+    o = {"@type": "Event", "name": "Webinar", "startDate": "2026-12-03", "location": "Online"}
+    assert event_from_jsonld(o, SRC) is None
+
+
+def test_devalue_unflatten():
+    arr = [{"a": 1, "b": 2}, "x", [3, 3], 7]
+    assert devalue_unflatten(arr) == {"a": "x", "b": [7, 7]}
+
+
+def test_clean_address_dedupes_city_state():
+    from denver_events.normalize import clean_address
+    assert clean_address("2165 Curtis Street,Denver, Colorado, Denver, CO") == "2165 Curtis Street, Denver, CO"
+    assert clean_address("1 Main St, Denver, CO 80202") == "1 Main St, Denver, CO 80202"

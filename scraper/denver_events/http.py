@@ -1,0 +1,75 @@
+"""Polite HTTP client: retries, per-host throttling, a small on-disk cache."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import random
+import sqlite3
+import threading
+import time
+from urllib.parse import urlparse
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/130.0 Safari/537.36 DenverEventsBot/1.0"
+)
+
+
+class Http:
+    def __init__(self, cache_path: str | None = None, min_interval: float = 0.25):
+        self.s = requests.Session()
+        retry = Retry(total=3, backoff_factor=0.8, status_forcelist=(429, 500, 502, 503, 504),
+                      allowed_methods=("GET", "POST"), respect_retry_after_header=True)
+        ad = HTTPAdapter(max_retries=retry, pool_connections=64, pool_maxsize=64)
+        self.s.mount("https://", ad)
+        self.s.mount("http://", ad)
+        self.s.headers.update({"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9",
+                               "Accept": "text/html,application/json;q=0.9,*/*;q=0.8"})
+        self.min_interval = min_interval
+        self._last: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self.requests_made = 0
+        self.cache = None
+        if cache_path:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            self.cache = sqlite3.connect(cache_path, check_same_thread=False)
+            self.cache.execute("CREATE TABLE IF NOT EXISTS c (k TEXT PRIMARY KEY, t REAL, body TEXT)")
+            self._cache_lock = threading.Lock()
+
+    def _throttle(self, url: str):
+        host = urlparse(url).netloc
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                wait = self._last.get(host, 0) + self.min_interval - now
+                if wait <= 0:
+                    self._last[host] = now
+                    return
+            time.sleep(wait + random.random() * 0.05)
+
+    def get(self, url: str, *, params=None, headers=None, ttl: float = 0, timeout: float = 25) -> str:
+        key = None
+        if self.cache and ttl:
+            key = hashlib.sha1((url + json.dumps(params, sort_keys=True)).encode()).hexdigest()
+            with self._cache_lock:
+                row = self.cache.execute("SELECT t, body FROM c WHERE k=?", (key,)).fetchone()
+            if row and time.time() - row[0] < ttl:
+                return row[1]
+        self._throttle(url)
+        r = self.s.get(url, params=params, headers=headers, timeout=timeout)
+        self.requests_made += 1
+        r.raise_for_status()
+        body = r.text
+        if key:
+            with self._cache_lock:
+                self.cache.execute("INSERT OR REPLACE INTO c VALUES (?,?,?)", (key, time.time(), body))
+                self.cache.commit()
+        return body
+
+    def json(self, url: str, **kw):
+        return json.loads(self.get(url, **kw))

@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white dark:ring-offset-ink-950; }
+}
+@layer components {
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap select-none
+    border-stone-200 bg-white text-stone-700 hover:border-stone-300 hover:bg-stone-50
+    dark:border-ink-700 dark:bg-ink-900 dark:text-stone-300 dark:hover:bg-ink-850; }
+  .chip-on { @apply border-stone-900 bg-stone-900 text-white hover:bg-stone-800 hover:border-stone-800
+    dark:border-stone-100 dark:bg-stone-100 dark:text-ink-950 dark:hover:bg-white; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all active:scale-[.98]; }
+  .btn-primary { @apply btn bg-brand-500 text-white hover:bg-brand-600 shadow-sm; }
+  .btn-ghost { @apply btn border border-stone-200 bg-white text-stone-800 hover:bg-stone-50 dark:border-ink-700 dark:bg-ink-900 dark:text-stone-200 dark:hover:bg-ink-850; }
+  .card { @apply rounded-2xl border border-stone-200/80 bg-white shadow-card dark:border-ink-800 dark:bg-ink-900; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { scrollbar-width: none; }
+  .skeleton { @apply relative overflow-hidden bg-stone-200/70 dark:bg-ink-800; }
+  .skeleton::after { content: ""; @apply absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/50 to-transparent dark:via-white/5; animation: shimmer 1.4s infinite; }
+}
+@keyframes shimmer { 100% { transform: translateX(100%); } }

@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Iterator, Optional
+
+from bs4 import BeautifulSoup
+
+from ..http import Http
+from ..models import Event, Source
+from ..normalize import clean_text, clean_title, is_date_only, parse_dt
+
+
+@dataclass
+class Ctx:
+    http: Http
+    start: datetime
+    end: datetime
+    log: list = field(default_factory=list)
+    stats: dict = field(default_factory=dict)
+
+    def warn(self, msg: str):
+        self.log.append(msg)
+
+
+def soup(html: str) -> BeautifulSoup:
+    return BeautifulSoup(html, "lxml")
+
+
+def first(x):
+    if isinstance(x, list):
+        return x[0] if x else None
+    return x
+
+
+def img_url(x) -> str:
+    x = first(x)
+    if isinstance(x, dict):
+        return x.get("url") or x.get("contentUrl") or ""
+    return x or ""
+
+
+# --------------------------------------------------------------------------- JSON-LD
+
+def iter_jsonld(html: str) -> Iterator[dict]:
+    for m in re.finditer(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', html, re.S | re.I):
+        raw = m.group(1).strip()
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            try:
+                data = json.loads(re.sub(r"[\x00-\x1f]", " ", raw))
+            except json.JSONDecodeError:
+                continue
+        yield from _walk_events(data)
+
+
+def _walk_events(o) -> Iterator[dict]:
+    if isinstance(o, list):
+        for x in o:
+            yield from _walk_events(x)
+    elif isinstance(o, dict):
+        t = o.get("@type")
+        ts = t if isinstance(t, list) else [t]
+        if any(isinstance(x, str) and x.endswith("Event") for x in ts) and o.get("startDate"):
+            yield o
+        for k in ("@graph", "itemListElement", "item", "subEvent", "event", "events", "mainEntity"):
+            if k in o:
+                yield from _walk_events(o[k])
+
+
+def _offers(o) -> tuple[Optional[float], Optional[float], str, str, Optional[bool]]:
+    offers = o.get("offers")
+    if isinstance(offers, dict) and offers.get("@type") == "AggregateOffer" and "offers" in offers and \
+            offers.get("lowPrice") is None:
+        offers = offers["offers"]
+    offers = offers if isinstance(offers, list) else [offers] if offers else []
+    prices, url, text = [], "", ""
+    for of in offers:
+        if not isinstance(of, dict):
+            continue
+        url = url or of.get("url") or ""
+        for k in ("price", "lowPrice", "highPrice"):
+            v = of.get(k)
+            if v in (None, ""):
+                continue
+            try:
+                prices.append(float(str(v).replace("$", "").replace(",", "")))
+            except ValueError:
+                text = text or str(v)
+    is_free = None
+    if o.get("isAccessibleForFree") in (True, "true", "True"):
+        is_free = True
+    pmin = min(prices) if prices else None
+    pmax = max(prices) if prices else None
+    return pmin, pmax, url, text, is_free
+
+
+def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
+    title = clean_title(o.get("name") or "")
+    sd = o.get("startDate")
+    start = parse_dt(sd)
+    if not title or not start:
+        return None
+    end = parse_dt(o.get("endDate"))
+    loc = first(o.get("location")) or {}
+    venue = address = ""
+    lat = lng = None
+    if isinstance(loc, dict):
+        venue = clean_title(loc.get("name") or "")
+        a = loc.get("address")
+        if isinstance(a, dict):
+            address = ", ".join(x for x in (a.get("streetAddress"), a.get("addressLocality"),
+                                            a.get("addressRegion"), a.get("postalCode")) if x and str(x).strip())
+        elif isinstance(a, str):
+            address = a
+        geo = loc.get("geo") or {}
+        try:
+            lat, lng = float(geo.get("latitude")), float(geo.get("longitude"))
+        except (TypeError, ValueError):
+            pass
+    elif isinstance(loc, str):
+        venue = loc
+    if venue.lower() in ("online", "virtual", "online event"):
+        return None
+    pmin, pmax, turl, ptext, is_free = _offers(o)
+    ev = Event(
+        source=src.key, title=title, start=start, end=end if end and end >= start else None,
+        all_day=is_date_only(sd), url=o.get("url") or o.get("@id") or "",
+        description=clean_text(o.get("description")), image=img_url(o.get("image")),
+        venue=venue or src.default_venue, address=clean_text(address, 200) or src.default_address,
+        lat=lat, lng=lng, price_min=pmin, price_max=pmax, price_text=ptext, ticket_url=turl, is_free=is_free,
+    )
+    if isinstance(o.get("url"), str) and o["url"].startswith("/"):
+        ev.url = src.homepage.rstrip("/") + o["url"]
+    return ev
+
+
+def _ld_event(o: dict, src: Source) -> Optional[Event]:
+    cfg = src.config
+    if cfg.get("naive_utc") and isinstance(o.get("startDate"), str) and re.search(r"T\d\d:\d\d(:\d\d)?$", o["startDate"]):
+        o = dict(o, startDate=o["startDate"] + "Z",
+                 endDate=(o["endDate"] + "Z") if isinstance(o.get("endDate"), str) and "T" in o["endDate"] else None)
+    ev = event_from_jsonld(o, src)
+    if ev and cfg.get("venue_match") and not re.search(cfg["venue_match"], ev.venue or "", re.I):
+        return None
+    if ev and cfg.get("home_team"):   # sports: keep home games, title them "Home vs. Away"
+        home = (o.get("homeTeam") or {}).get("name", "")
+        away = (o.get("awayTeam") or {}).get("name", "")
+        if cfg["home_team"].lower() not in home.lower():
+            return None
+        ev.title = f"{home} vs. {away}"
+        ev.end = ev.end or ev.start + timedelta(hours=cfg.get("hours", 3))
+        ev.all_day = False
+        ev.categories = ["Sports"]
+    return ev
+
+
+def jsonld(ctx: Ctx, src: Source) -> Iterator[Event]:
+    """Generic schema.org Event scraper. config: urls=[...] and/or page_url='...{page}...', max_pages,
+    venue_match (regex), home_team (sports), naive_utc."""
+    cfg = src.config
+    urls = list(cfg.get("urls", []))
+    seen = set()
+    for u in urls:
+        for o in iter_jsonld(ctx.http.get(u)):
+            ev = _ld_event(o, src)
+            if ev and (ev.url, ev.start) not in seen:
+                seen.add((ev.url, ev.start))
+                yield ev
+    if cfg.get("page_url"):
+        for p in range(cfg.get("first_page", 2), cfg.get("max_pages", 5) + 1):
+            try:
+                html = ctx.http.get(cfg["page_url"].format(page=p))
+            except Exception as e:  # noqa: BLE001 - paging past the end often 404s
+                ctx.warn(f"page {p}: {e}")
+                break
+            new = 0
+            for o in iter_jsonld(html):
+                ev = _ld_event(o, src)
+                if ev and (ev.url, ev.start) not in seen:
+                    seen.add((ev.url, ev.start))
+                    new += 1
+                    yield ev
+            if not new:
+                break
+
+
+def within(ctx: Ctx, ev: Event) -> bool:
+    end = ev.end or ev.start
+    return end >= ctx.start - timedelta(hours=6) and ev.start <= ctx.end
+
+
+def ld_or(o: Any, *keys, default=""):
+    for k in keys:
+        if isinstance(o, dict) and o.get(k):
+            return o[k]
+    return default

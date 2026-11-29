@@ -1,0 +1,284 @@
+import { CalendarHeart, Database, Heart, Moon, Search, Sparkles, Sun, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
+import { api, type DayCount, type EventItem, type Facets, type Query } from "./api";
+import { DateStrip } from "./components/DateNav";
+import { EventCard, EventCardSkeleton, EventRow } from "./components/EventCard";
+import { EventDrawer } from "./components/EventDrawer";
+import { FilterBar } from "./components/Filters";
+import { SourcesPage } from "./components/SourcesPage";
+import { addDaysIso, denverToday, fmtLongDay, relDayLabel, timeBucket } from "./lib/format";
+import { useAsync, useDebounced, useFavorites, useTheme, useUrlState } from "./lib/hooks";
+
+const TODAY = denverToday();
+const DEFAULTS = {
+  view: "events", from: TODAY, to: TODAY, price: "all", category: [] as string[], source: [] as string[], q: "",
+  neighborhood: "", time_of_day: "", sort: "time", event: "",
+};
+const PAGE = 48;
+const BUCKETS = ["All day", "Morning", "Afternoon", "Evening", "Late night"] as const;
+
+export default function App() {
+  const [state, setState] = useUrlState(DEFAULTS);
+  const [dark, setDark] = useTheme();
+  const { favs, toggle, has } = useFavorites();
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const [search, setSearch] = useState(state.q);
+  const [shown, setShown] = useState(PAGE);
+  const [selected, setSelected] = useState<EventItem | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const q = useDebounced(search, 300);
+
+  useEffect(() => { api.facets().then(setFacets).catch(() => {}); }, []);
+  useEffect(() => { if (q !== state.q) setState({ q }, true); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSearch(state.q); }, [state.q]);
+  useEffect(() => setShown(PAGE), [state.from, state.to, state.price, state.category, state.source, state.q, state.neighborhood, state.time_of_day, state.sort]);
+
+  // keyboard: "/" focuses search
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "/" && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); searchRef.current?.focus(); }
+    };
+    addEventListener("keydown", h);
+    return () => removeEventListener("keydown", h);
+  }, []);
+
+  const query: Query = {
+    from: state.from, to: state.to < state.from ? state.from : state.to, price: state.price as Query["price"],
+    category: state.category, source: state.source, q: state.q, neighborhood: state.neighborhood,
+    time_of_day: state.time_of_day, sort: state.sort,
+  };
+  const key = JSON.stringify(query);
+  const events = useAsync((s) => api.events(query, s), [key]);
+  const countsKey = JSON.stringify([query.price, query.category, query.source, query.q]);
+  const days = useAsync((s) => api.days(query, TODAY, addDaysIso(TODAY, 75), s), [countsKey]);
+  const counts = useMemo(() => Object.fromEntries((days.data?.days || []).map((d) => [d.day, d])) as Record<string, DayCount>, [days.data]);
+
+  // deep link: ?event=<id>
+  useEffect(() => {
+    if (!state.event) { setSelected(null); return; }
+    if (selected?.id === state.event) return;
+    const local = events.data?.events.find((e) => e.id === state.event) || favs[state.event];
+    if (local) setSelected(local);
+    else fetch(`/api/events/${state.event}`).then((r) => (r.ok ? r.json() : null)).then((e) => e && setSelected(e));
+  }, [state.event, events.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const open = useCallback((e: EventItem) => { setSelected(e); setState({ event: e.id }); }, [setState]);
+  const close = useCallback(() => { setSelected(null); setState({ event: "" }); }, [setState]);
+  const srcNames = useMemo(() => Object.fromEntries((facets?.sources || []).map((s) => [s.key, s.name])), [facets]);
+  const sourceName = useCallback((k: string) => srcNames[k] || k, [srcNames]);
+
+  const list = events.data?.events || [];
+  const ongoing = list.filter((e) => e.ongoing);
+  const dated = list.filter((e) => !e.ongoing);
+  const visible = dated.slice(0, shown);
+  const multiDay = query.from !== query.to;
+
+  const grouped = useMemo(() => {
+    const out: { day: string; buckets: { name: string; items: EventItem[] }[] }[] = [];
+    const byDay: Record<string, EventItem[]> = {};
+    for (const e of visible) (byDay[e.day] ||= []).push(e);
+    for (const day of Object.keys(byDay).sort()) {
+      const items = byDay[day];
+      if (query.sort !== "time") { out.push({ day, buckets: [{ name: "", items }] }); continue; }
+      const b: Record<string, EventItem[]> = {};
+      for (const e of items) (b[timeBucket(e)] ||= []).push(e);
+      out.push({ day, buckets: BUCKETS.filter((n) => b[n]).map((n) => ({ name: n, items: b[n] })) });
+    }
+    return out;
+  }, [visible, query.sort]);
+
+  const freeCount = dated.filter((e) => e.price_type === "free").length;
+  const headline = multiDay
+    ? `${fmtLongDay(query.from).replace(/^\w+, /, "")} – ${fmtLongDay(query.to).replace(/^\w+, /, "")}`
+    : `${relDayLabel(query.from, TODAY)}${query.from === TODAY || query.from === addDaysIso(TODAY, 1) ? ", " + fmtLongDay(query.from).replace(/^\w+, /, "") : ", " + fmtLongDay(query.from).replace(/^\w+, /, "")}`;
+
+  const savedList = Object.values(favs).sort((a, b) => a.start.localeCompare(b.start));
+  const upcomingSaved = savedList.filter((e) => (e.end || e.start).slice(0, 10) >= TODAY);
+
+  return (
+    <div className="min-h-screen">
+      {/* ---------------------------------------------------------------- header */}
+      <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/85 backdrop-blur-xl dark:border-ink-800 dark:bg-ink-950/85">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+          <button onClick={() => setState({ view: "events" })} className="flex shrink-0 items-center gap-2" aria-label="Mile High Happenings home">
+            <img src="/favicon.svg" alt="" className="h-9 w-9" />
+            <span className="hidden font-display text-lg font-extrabold leading-none tracking-tight sm:block">
+              Mile High<br /><span className="text-brand-500">Happenings</span>
+            </span>
+          </button>
+          <div className="relative mx-auto w-full max-w-xl">
+            <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+            <input
+              ref={searchRef}
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); if (state.view !== "events") setState({ view: "events" }); }}
+              placeholder="Search events, venues, artists…"
+              aria-label="Search events"
+              className="w-full rounded-full border border-stone-200 bg-stone-100/70 py-2.5 pl-10 pr-10 text-[15px] outline-none transition placeholder:text-stone-400 focus:border-brand-400 focus:bg-white focus:ring-4 focus:ring-brand-500/10 dark:border-ink-700 dark:bg-ink-900 dark:focus:bg-ink-900"
+            />
+            {search ? (
+              <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-stone-400 hover:bg-stone-200 dark:hover:bg-ink-800">
+                <X size={15} />
+              </button>
+            ) : (
+              <kbd className="absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded border border-stone-300 px-1.5 text-[11px] text-stone-400 dark:border-ink-700 sm:block">/</kbd>
+            )}
+          </div>
+          <nav className="flex shrink-0 items-center gap-1">
+            {[
+              { v: "events", label: "Events", icon: CalendarHeart },
+              { v: "saved", label: "Saved", icon: Heart, badge: upcomingSaved.length },
+              { v: "sources", label: "Sources", icon: Database },
+            ].map((n) => (
+              <button
+                key={n.v}
+                onClick={() => setState({ view: n.v })}
+                className={clsx(
+                  "relative inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold transition",
+                  state.view === n.v ? "bg-stone-900 text-white dark:bg-white dark:text-ink-950" : "text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-ink-850",
+                )}
+                aria-current={state.view === n.v ? "page" : undefined}
+              >
+                <n.icon size={16} /> <span className="hidden md:inline">{n.label}</span>
+                {!!n.badge && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] font-bold text-white">{n.badge}</span>}
+              </button>
+            ))}
+            <button onClick={() => setDark(!dark)} className="rounded-full p-2 text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-ink-850" aria-label="Toggle dark mode">
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      {state.view === "sources" && <SourcesPage />}
+
+      {state.view === "saved" && (
+        <main className="mx-auto max-w-7xl px-4 pb-24 pt-8">
+          <h1 className="font-display text-3xl font-extrabold tracking-tight">Saved events</h1>
+          <p className="mt-1 text-stone-500">Saved on this device. {upcomingSaved.length} upcoming.</p>
+          {upcomingSaved.length === 0 ? (
+            <Empty title="Nothing saved yet" body="Tap the heart on any event to keep it here." action={() => setState({ view: "events" })} actionLabel="Browse events" />
+          ) : (
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {upcomingSaved.map((e) => <EventCard key={e.id} e={e} sourceName={sourceName} onOpen={open} saved onSave={toggle} showDate />)}
+            </div>
+          )}
+        </main>
+      )}
+
+      {state.view === "events" && (
+        <main className="mx-auto max-w-7xl px-4 pb-24">
+          {/* -------------------------------------------------------------- hero */}
+          <section className="pb-4 pt-6 sm:pt-8">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-600 dark:text-brand-400">
+              <Sparkles size={15} /> Denver, CO · {facets ? facets.sources.length : "40"} sources, refreshed daily
+            </p>
+            <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-5xl">
+              {headline}
+            </h1>
+            <p className="mt-2 text-stone-600 dark:text-stone-400" aria-live="polite">
+              {events.loading && !events.data ? "Finding everything happening…" : (
+                <>
+                  <b className="text-stone-900 dark:text-white">{dated.length.toLocaleString()}</b> events
+                  {query.price === "all" && <> · <b className="text-emerald-600 dark:text-emerald-400">{freeCount.toLocaleString()} free</b></>}
+                  {ongoing.length > 0 && <> · {ongoing.length} ongoing</>}
+                </>
+              )}
+            </p>
+          </section>
+
+          <div className="space-y-4">
+            <DateStrip today={TODAY} from={query.from} to={query.to} counts={counts} maxDay={facets?.range.max}
+              onChange={(from, to) => setState({ from, to })} />
+            <FilterBar query={query} facets={facets} onChange={(p) => setState(p as Partial<typeof DEFAULTS>)} />
+          </div>
+
+          {events.error && (
+            <div className="mt-8 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+              Couldn't load events: {events.error}
+            </div>
+          )}
+
+          {/* ---------------------------------------------------------- ongoing rail */}
+          {ongoing.length > 0 && (
+            <section className="mt-8">
+              <h2 className="mb-3 flex items-baseline gap-2 font-display text-xl font-bold">
+                Ongoing & multi-day <span className="text-sm font-medium text-stone-400">{ongoing.length}</span>
+              </h2>
+              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
+                {ongoing.map((e) => <EventRow key={e.id} e={e} onOpen={open} sourceName={sourceName} />)}
+              </div>
+            </section>
+          )}
+
+          {/* ---------------------------------------------------------- results */}
+          <div className={clsx("transition-opacity", events.loading && events.data && "opacity-50")}>
+            {events.loading && !events.data && (
+              <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {Array.from({ length: 8 }, (_, i) => <EventCardSkeleton key={i} />)}
+              </div>
+            )}
+            {!events.loading && dated.length === 0 && !events.error && (
+              <Empty
+                title="No events match"
+                body={query.price === "free" ? "No free events for these filters — try another day or category." : "Try a different day, or clear a filter."}
+                action={() => setState({ category: [], source: [], neighborhood: "", time_of_day: "", price: "all", q: "" })}
+                actionLabel="Clear filters"
+              />
+            )}
+            {grouped.map((g) => (
+              <section key={g.day} className="mt-8">
+                {multiDay && (
+                  <h2 className="sticky top-[65px] z-20 -mx-4 mb-1 bg-stone-50/90 px-4 py-2 font-display text-2xl font-bold backdrop-blur dark:bg-ink-950/90">
+                    {relDayLabel(g.day, TODAY)} <span className="text-stone-400">· {fmtLongDay(g.day).replace(/^\w+, /, "")}</span>
+                  </h2>
+                )}
+                {g.buckets.map((b) => (
+                  <div key={b.name} className="mt-4">
+                    {b.name && (
+                      <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-400">
+                        {b.name} <span className="h-px flex-1 bg-stone-200 dark:bg-ink-800" /> {b.items.length}
+                      </h3>
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {b.items.map((e) => (
+                        <EventCard key={e.id} e={e} sourceName={sourceName} onOpen={open} saved={has(e.id)} onSave={toggle} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ))}
+            {dated.length > shown && (
+              <div className="mt-10 flex flex-col items-center gap-2">
+                <button className="btn-ghost px-6" onClick={() => setShown((s) => s + PAGE * 2)}>
+                  Show more events
+                </button>
+                <span className="text-xs text-stone-500">Showing {shown.toLocaleString()} of {dated.length.toLocaleString()}</span>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
+
+      <footer className="border-t border-stone-200 py-8 text-center text-xs text-stone-500 dark:border-ink-800">
+        Mile High Happenings gathers public listings from Denver venues and calendars. Always confirm details with the organizer.
+        {" "}<button className="underline" onClick={() => setState({ view: "sources" })}>See all sources</button>
+      </footer>
+
+      <EventDrawer e={selected} onClose={close} sourceName={sourceName} saved={!!selected && has(selected.id)} onSave={toggle} />
+    </div>
+  );
+}
+
+function Empty({ title, body, action, actionLabel }: { title: string; body: string; action: () => void; actionLabel: string }) {
+  return (
+    <div className="mt-12 flex flex-col items-center rounded-3xl border border-dashed border-stone-300 px-6 py-16 text-center dark:border-ink-700">
+      <div className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/10"><CalendarHeart /></div>
+      <h3 className="mt-4 font-display text-xl font-bold">{title}</h3>
+      <p className="mt-1 max-w-sm text-stone-500">{body}</p>
+      <button className="btn-primary mt-5" onClick={action}>{actionLabel}</button>
+    </div>
+  );
+}

@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/http_cache.db
+data/*.db-journal
