@@ -7,8 +7,11 @@ Fills job application forms from your saved profile, built so that what it fills
 1. Download this repo (or `git clone` it).
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. Click **Load unpacked** and choose the `extension/` folder.
-4. The profile page opens. Paste your resume text (or load a JSON Resume file). Fields it imports are
-   **highlighted orange**, so check each one, fill in the rest, attach your resume PDF, then **Save**.
+4. The profile page opens. Choose your resume (**PDF or Word .docx**). It's read locally in your browser
+   (nothing is uploaded) and fills in your name, email, phone, address, LinkedIn, GitHub and website,
+   including links hidden behind words like "LinkedIn". Imported values are **highlighted orange**: check
+   each one, add what a resume doesn't say (work authorization, etc.), then **Save**. The same file is
+   attached to applications for you.
 
 To fill an application, open it and click the toolbar icon, then **Fill this page**. You can also press
 **Alt+Shift+F**.
@@ -53,8 +56,9 @@ The rules it follows:
 - **Custom dropdowns** built from `<div>`s (react-select, Workday's prompt widgets). Only native
   `<select>` and radio buttons are chosen automatically. Custom ones are flagged.
 - **Free-text questions** ("Why do you want to work here?").
-- **Reading PDFs directly.** Paste the text into the profile page instead. Imported values always
-  wait for your review.
+- **Scanned (image-only) PDFs** have no text to read. You'll get a clear message. Export the resume
+  from Word or Google Docs as a PDF instead. Old `.doc` files can still be uploaded to applications but
+  not read. Save as `.docx` or PDF to import.
 
 ## Permissions
 
@@ -67,11 +71,13 @@ The rules it follows:
 
 ```bash
 npm install
-npm test        # 13 tests: ATS-style fixtures, React forms, traps, and the real extension in Chromium
+npm test        # ATS-style forms, React forms, traps, PDF/Word resume import, and the real extension in Chromium
 ```
 
 - `extension/lib/fields.js`: profile schema and matching rules (the place to add a field)
 - `extension/content/filler.js`: in-page matching, filling, verification and the review panel
+- `extension/lib/extract.js`: reads text and links out of PDF (bundled pdf.js) and .docx files
 - `extension/lib/importer.js`: resume text / JSON Resume to profile suggestions
+- `extension/vendor/`: pdf.js 4.10.38 (Apache-2.0). Extensions can't load code from the web, so it ships inside.
 - `tests/fixtures/`: Greenhouse-, Lever- and Workday-style forms, a React form, and `traps.html`
   (fields that must **not** be filled)

@@ -15,11 +15,18 @@
     return /^https?:\/\//i.test(u) ? u : 'https://' + u;
   }
 
-  function fromText(text) {
+  function titleCase(w) { return w.charAt(0) + w.slice(1).toLowerCase(); }
+
+  function fromText(text, links) {
     const out = {};
+    text = String(text || '');
+    // Link targets hidden behind words like "LinkedIn" in the PDF/Word file.
+    if (links && links.length) text += '\n' + links.filter((l) => !/^mailto:/i.test(l)).join('\n');
+    const mail = (links || []).find((l) => /^mailto:/i.test(l));
     const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const email = text.match(EMAIL);
     if (email) out.email = email[0];
+    else if (mail) out.email = mail.replace(/^mailto:/i, '').split('?')[0];
 
     // Phone: first match on a line that isn't a date range.
     for (const l of lines.slice(0, 15)) {
@@ -36,7 +43,10 @@
     if (site) out.website = site;
 
     // Name: the first line that looks like 2-4 capitalized words and nothing else.
-    const nameLine = lines.slice(0, 5).find((l) => /^[A-Z][A-Za-z'’.-]+(?:\s+[A-Z][A-Za-z'’.-]+){1,3}$/.test(l) && !/resume|curriculum|vitae/i.test(l));
+    let nameLine = lines.slice(0, 5).find((l) => /^[A-Z][A-Za-z'’.-]+(?:\s+[A-Z][A-Za-z'’.-]+){1,3}$/.test(l) && !/resume|curriculum|vitae/i.test(l));
+    if (nameLine && nameLine === nameLine.toUpperCase()) {
+      nameLine = nameLine.split(/\s+/).map((w) => w.split('-').map(titleCase).join('-')).join(' ');
+    }
     if (nameLine) {
       const parts = nameLine.split(/\s+/);
       out.firstName = parts[0];
@@ -44,14 +54,21 @@
       out.fullName = nameLine;
     }
 
-    // "City, ST 12345" in the header
+    // "City, ST 12345" (or "City, Texas") in the header
+    const F = root.JobFillFields;
+    const stateNames = F ? Object.values(F.US_STATES).join('|') : 'x^';
+    const LOC = new RegExp(`([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3}),\\s*([A-Z]{2}|${stateNames})(?:\\s+(\\d{5}(?:-\\d{4})?))?\\b`);
     for (const l of lines.slice(0, 8)) {
-      const m = l.match(/([A-Z][A-Za-z .'-]+),\s*([A-Z]{2})(?:\s+(\d{5}(?:-\d{4})?))?\b/);
+      const m = l.match(LOC);
       if (m) {
-        out.city = m[1].trim().split(/\s*[|•·]\s*/).pop();
+        out.city = m[1].trim();
         out.state = m[2];
         if (m[3]) out.postalCode = m[3];
         out.location = `${out.city}, ${out.state}`;
+        if (F) {
+          const abbr = Object.keys(F.US_STATES).find((k) => k === m[2] || F.US_STATES[k] === m[2]);
+          if (abbr) out.country = ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'ON', 'PE', 'QC', 'SK'].includes(abbr) ? 'Canada' : 'United States';
+        }
         break;
       }
     }

@@ -80,7 +80,8 @@
       el.closest('.f').classList.add('imported');
       n++;
     }
-    $('importMsg').textContent = n ? `${n} value(s) imported from ${source}. Check the orange fields, then Save.` : `Nothing new found in ${source} (existing values are never overwritten).`;
+    $('importMsg').className = n ? '' : 'muted';
+    $('importMsg').textContent = n ? `Read ${source}: ${n} value(s) filled in below. Check the orange fields, add anything missing, then Save.` : `Nothing new found in ${source} (values you already entered are never overwritten).`;
   }
 
   async function init() {
@@ -88,7 +89,7 @@
     const { profile = {}, resumeFile: rf = null } = await chrome.storage.local.get(['profile', 'resumeFile']);
     write(profile);
     resumeFile = rf;
-    $('resumeName').textContent = rf ? `Saved: ${rf.name} (${Math.round(rf.size / 1024)} KB)` : 'No resume file saved yet.';
+    $('resumeName').textContent = rf ? `Saved: ${rf.name} (${Math.round(rf.size / 1024)} KB) — choose a file to replace it.` : 'No resume saved yet.';
   }
 
   $('save').onclick = save;
@@ -106,8 +107,18 @@
     let bin = '';
     for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
     resumeFile = { name: file.name, type: file.type, size: file.size, data: btoa(bin) };
-    $('resumeName').textContent = `Ready: ${file.name} — click Save.`;
-    if (file.type === 'text/plain' && !$('paste').value) $('paste').value = new TextDecoder().decode(buf);
+    $('resumeName').textContent = `${file.name} — will be attached to applications once you Save.`;
+    $('importMsg').className = 'muted';
+    $('importMsg').textContent = 'Reading your resume…';
+    try {
+      const r = await window.JobFillExtract.extractResume(file);
+      $('paste').value = r.text + (r.links.length ? '\n\nLinks:\n' + r.links.join('\n') : '');
+      applySuggestions(I.fromText(r.text, r.links), file.name);
+    } catch (err) {
+      $('importMsg').className = 'warn-text';
+      $('importMsg').textContent = err.message || String(err);
+      $('textBox').open = true;
+    }
   };
   $('export').onclick = () => {
     const blob = new Blob([JSON.stringify({ profile: read() }, null, 2)], { type: 'application/json' });

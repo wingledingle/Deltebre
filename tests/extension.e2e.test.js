@@ -49,6 +49,7 @@ test('options page: import resume text, save profile and resume file', async () 
   const pages = ctx.pages();
   const page = pages.find((p) => p.url().includes('options.html')) || await ctx.newPage();
   await page.goto(`chrome-extension://${extId}/options.html`);
+  await page.click('#textBox summary');
   await page.fill('#paste', 'Ada Lovelace\nAustin, TX 78701 | ada@example.com | (512) 555-0100\nlinkedin.com/in/ada');
   await page.click('#importText');
   assert.equal(await page.inputValue('#f_firstName'), 'Ada');
@@ -59,7 +60,8 @@ test('options page: import resume text, save profile and resume file', async () 
   await page.fill('#f_authCountries', 'United States');
   await page.selectOption('#f_needsSponsorship', 'no');
   await page.setInputFiles('#resumeInput', { name: 'Ada_CV.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
-  await page.waitForFunction(() => /Ready/.test(document.getElementById('resumeName').textContent));
+  await page.waitForFunction(() => /will be attached/.test(document.getElementById('resumeName').textContent) && !/Reading/.test(document.getElementById('importMsg').textContent));
+  assert.equal(await page.inputValue('#f_firstName'), 'Ada', 'a broken file never clobbers entered values');
   await page.click('#save');
   assert.match(await page.textContent('#saved'), /Saved/);
   const stored = await worker.evaluate(() => chrome.storage.local.get(['profile', 'resumeFile']));
@@ -115,5 +117,62 @@ test('fills a cross-origin form embedded in an iframe', async () => {
   assert.equal(await frame.inputValue('input[name=email]'), 'ada@example.com');
   assert.equal(await frame.inputValue('input[name=name]'), 'Ada Lovelace');
   assert.ok(summary.some((f) => f && f.frame === 'iframe' && f.filled > 0));
+  await page.close();
+});
+
+async function uploadResume(file) {
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${extId}/options.html`);
+  await page.setInputFiles('#resumeInput', path.join(__dirname, 'fixtures', file));
+  await page.waitForFunction(() => !/Reading/.test(document.getElementById('importMsg').textContent));
+  const v = (k) => page.inputValue('#f_' + k);
+  return { page, v, msg: await page.textContent('#importMsg') };
+}
+
+test('reads a PDF resume: caps name, column layout, hidden LinkedIn link', async () => {
+  // Start from an empty profile so nothing is pre-filled.
+  await worker.evaluate(() => chrome.storage.local.clear());
+  const { page, v, msg } = await uploadResume('resume.pdf');
+  assert.match(msg, /Read resume\.pdf/);
+  assert.equal(await v('firstName'), 'Ada');
+  assert.equal(await v('lastName'), 'Lovelace');
+  assert.equal(await v('email'), 'ada@example.com');
+  assert.equal(await v('phone'), '(512) 555-0100');
+  assert.equal(await v('city'), 'Austin');
+  assert.equal(await v('state'), 'Texas');
+  assert.equal(await v('postalCode'), '78701');
+  assert.equal(await v('country'), 'United States');
+  assert.equal(await v('linkedin'), 'https://www.linkedin.com/in/ada-lovelace');
+  assert.equal(await v('github'), 'https://github.com/adalove');
+  assert.ok(await page.$('.f.imported[data-key=linkedin]'), 'imported values are flagged for review');
+  await page.fill('#f_authCountries', 'United States');
+  await page.click('#save');
+  const stored = await worker.evaluate(() => chrome.storage.local.get(['profile', 'resumeFile']));
+  assert.equal(stored.resumeFile.name, 'resume.pdf');
+  assert.equal(Buffer.from(stored.resumeFile.data, 'base64').length, fs.statSync(path.join(__dirname, 'fixtures/resume.pdf')).size);
+  assert.equal(stored.profile.firstName, 'Ada');
+  await page.close();
+});
+
+test('reads a Word .docx resume, including a hyperlinked "LinkedIn"', async () => {
+  await worker.evaluate(() => chrome.storage.local.clear());
+  const { page, v, msg } = await uploadResume('resume.docx');
+  assert.match(msg, /Read resume\.docx/);
+  assert.equal(await v('firstName'), 'Grace');
+  assert.equal(await v('lastName'), 'Hopper');
+  assert.equal(await v('email'), 'grace@example.org');
+  assert.equal(await v('phone'), '+1 (703) 555-0142');
+  assert.equal(await v('city'), 'Arlington');
+  assert.equal(await v('state'), 'VA');
+  assert.equal(await v('linkedin'), 'https://www.linkedin.com/in/gracehopper');
+  await page.close();
+});
+
+test('a scanned (image-only) PDF gives a clear message instead of bad data', async () => {
+  await worker.evaluate(() => chrome.storage.local.clear());
+  const { page, v, msg } = await uploadResume('scanned.pdf');
+  assert.match(msg, /scanned image/);
+  assert.equal(await v('firstName'), '');
+  assert.equal(await page.$eval('#textBox', (d) => d.open), true, 'paste box opened as fallback');
   await page.close();
 });

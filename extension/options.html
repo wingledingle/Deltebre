@@ -23,18 +23,19 @@
   <h1>My profile</h1>
   <p class="muted">The extension fills forms <b>only</b> from what's saved here — it never guesses. Leave a field blank and it will be flagged for you on forms instead.</p>
 
-  <h2>1. Import from your resume (optional)</h2>
-  <p class="muted">Paste your resume text (open the PDF, select all, copy) or load a JSON Resume file. Imported values are highlighted in orange — check each one, then Save.</p>
-  <textarea id="paste" placeholder="Paste resume text here…"></textarea>
-  <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-    <button id="importText">Extract from pasted text</button>
-    <button id="importJsonBtn">Load JSON Resume…</button><input type="file" id="importJson" accept=".json,application/json" hidden>
-  </div>
-  <p id="importMsg" class="muted"></p>
-
-  <h2>2. Resume file to upload</h2>
-  <div class="f"><input type="file" id="resumeInput" accept=".pdf,.doc,.docx,.txt,.rtf">
+  <h2>1. Your resume</h2>
+  <p class="muted">Choose your resume (PDF or Word .docx). It's read right here in your browser — nothing is uploaded — and used to fill in the profile below. The same file is attached to applications for you.</p>
+  <div class="f"><input type="file" id="resumeInput" accept=".pdf,.docx,.doc,.txt,application/pdf">
   <p id="resumeName" class="muted"></p></div>
+  <p id="importMsg"></p>
+  <details id="textBox"><summary class="muted">Text read from your resume / paste text instead</summary>
+    <textarea id="paste" placeholder="Paste resume text here…"></textarea>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <button id="importText">Fill profile from this text</button>
+      <button id="importJsonBtn">Load JSON Resume…</button><input type="file" id="importJson" accept=".json,application/json" hidden>
+    </div>
+  </details>
+  <p class="muted" style="margin-top:14px">Values taken from your resume are <span class="warn-text">highlighted orange</span> — check each one, then Save. Anything your resume doesn't say (like work authorization) you fill in once below.</p>
 
   <div id="fields"></div>
 
@@ -44,6 +45,7 @@
   <div class="bar"><span id="saved" class="muted"></span><button id="save" class="primary">Save profile</button></div>
   <script src="lib/fields.js"></script>
   <script src="lib/importer.js"></script>
+  <script type="module" src="lib/extract.js"></script>
   <script src="options.js"></script>
 </body>
 </html>
