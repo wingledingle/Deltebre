@@ -1,0 +1,26 @@
+<!doctype html><html><body><div id="root"></div>
+<script src="../../node_modules/react/umd/react.development.js"></script>
+<script src="../../node_modules/react-dom/umd/react-dom.development.js"></script>
+<script>
+  const e = React.createElement;
+  window.reactState = {};
+  function App() {
+    const [s, set] = React.useState({ firstName: '', email: '', phone: '', country: '', auth: '' });
+    window.reactState = s;
+    const onC = (k) => (ev) => set((p) => ({ ...p, [k]: ev.target.value }));
+    // Phone formatting mask, like many ATS forms: (512) 555-0100
+    const onPhone = (ev) => { const d = ev.target.value.replace(/\D/g, '').slice(-10);
+      const f = d.length === 10 ? `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}` : d; set((p) => ({ ...p, phone: f })); };
+    return e('form', null,
+      e('label', { htmlFor: 'fn' }, 'First name'), e('input', { id: 'fn', value: s.firstName, onChange: onC('firstName') }),
+      e('label', { htmlFor: 'em' }, 'Email address'), e('input', { id: 'em', type: 'email', value: s.email, onChange: onC('email') }),
+      e('label', { htmlFor: 'ph' }, 'Phone number'), e('input', { id: 'ph', type: 'tel', value: s.phone, onChange: onPhone }),
+      e('label', { htmlFor: 'co' }, 'Country'), e('select', { id: 'co', value: s.country, onChange: onC('country') },
+        e('option', { value: '' }, 'Select…'), e('option', { value: 'US' }, 'United States'), e('option', { value: 'CA' }, 'Canada')),
+      e('label', { htmlFor: 'au' }, 'Are you legally authorized to work in the U.S.?'), e('select', { id: 'au', value: s.auth, onChange: onC('auth') },
+        e('option', { value: '' }, 'Select…'), e('option', { value: 'y' }, 'Yes'), e('option', { value: 'n' }, 'No')),
+      e('label', { htmlFor: 'rj' }, 'City'), e('input', { id: 'rj', value: '', onChange: () => {} }) // controlled & rejects input
+    );
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(e(App));
+</script></body></html>

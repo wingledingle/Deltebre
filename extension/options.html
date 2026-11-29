@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Job Autofill — My profile</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { max-width: 760px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; margin-bottom: 3px; }
+  .f.imported input, .f.imported select { border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent); }
+  .f .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .f .err { color: #dc2626; font-size: 12px; }
+  textarea { min-height: 140px; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; justify-content: center; align-items: center; }
+  #saved { min-width: 200px; }
+</style>
+</head>
+<body>
+  <h1>My profile</h1>
+  <p class="muted">The extension fills forms <b>only</b> from what's saved here — it never guesses. Leave a field blank and it will be flagged for you on forms instead.</p>
+
+  <h2>1. Import from your resume (optional)</h2>
+  <p class="muted">Paste your resume text (open the PDF, select all, copy) or load a JSON Resume file. Imported values are highlighted in orange — check each one, then Save.</p>
+  <textarea id="paste" placeholder="Paste resume text here…"></textarea>
+  <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+    <button id="importText">Extract from pasted text</button>
+    <button id="importJsonBtn">Load JSON Resume…</button><input type="file" id="importJson" accept=".json,application/json" hidden>
+  </div>
+  <p id="importMsg" class="muted"></p>
+
+  <h2>2. Resume file to upload</h2>
+  <div class="f"><input type="file" id="resumeInput" accept=".pdf,.doc,.docx,.txt,.rtf">
+  <p id="resumeName" class="muted"></p></div>
+
+  <div id="fields"></div>
+
+  <h2>Backup</h2>
+  <div style="display:flex;gap:8px"><button id="export">Export profile</button><button id="importProfileBtn">Restore from backup…</button><input type="file" id="importProfile" accept=".json" hidden></div>
+
+  <div class="bar"><span id="saved" class="muted"></span><button id="save" class="primary">Save profile</button></div>
+  <script src="lib/fields.js"></script>
+  <script src="lib/importer.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

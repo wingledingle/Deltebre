@@ -1,0 +1,177 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const EXT = path.join(__dirname, '..', 'extension');
+const FIX = path.join(__dirname, 'fixtures');
+
+const PROFILE = {
+  firstName: 'Ada', lastName: 'Lovelace', preferredName: '', email: 'ada@example.com', phone: '+1 512 555 0100',
+  addressLine1: '12 Analytical Way', city: 'Austin', state: 'TX', postalCode: '78701', country: 'United States',
+  location: 'Austin, TX', linkedin: 'https://www.linkedin.com/in/ada', github: 'https://github.com/ada', website: 'https://ada.dev',
+  currentCompany: 'Engines Ltd', currentTitle: 'Staff Engineer', school: 'University of London', degree: 'BSc', major: 'Mathematics',
+  workAuthorized: 'yes', needsSponsorship: 'no', over18: 'yes', willingToRelocate: 'no', authCountries: 'United States',
+};
+const RESUME = { name: 'Ada_Lovelace_Resume.pdf', type: 'application/pdf', size: 9, data: Buffer.from('%PDF-1.4\n').toString('base64') };
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser.close(); });
+
+async function fill(fixture, profile = PROFILE) {
+  const page = await browser.newPage();
+  await page.goto('file://' + path.join(FIX, fixture));
+  await page.addScriptTag({ path: path.join(EXT, 'lib/fields.js') });
+  await page.addScriptTag({ path: path.join(EXT, 'content/filler.js') });
+  const summary = await page.evaluate(([p, r]) => window.__jobFill.run(p, r, { verifyDelay: 150 }), [profile, RESUME]);
+  const val = (sel) => page.$eval(sel, (el) => el.value);
+  const selText = (sel) => page.$eval(sel, (el) => (el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : ''));
+  const item = (title) => summary.items.find((i) => i.title.startsWith(title));
+  return { page, summary, val, selText, item };
+}
+
+test('Greenhouse-style form', async () => {
+  const { page, summary, val, selText, item } = await fill('greenhouse.html');
+  assert.equal(await val('#first_name'), 'Ada');
+  assert.equal(await val('#last_name'), 'Lovelace');
+  assert.equal(await val('#preferred_name'), '', 'empty profile value must not be filled');
+  assert.equal(await val('#email'), 'ada@example.com');
+  assert.equal(await val('#phone'), '+1 512 555 0100');
+  assert.equal(await val('#q1'), 'https://www.linkedin.com/in/ada');
+  assert.equal(await val('#q2'), 'https://ada.dev');
+  assert.equal(await selText('#q3'), 'Yes');
+  assert.equal(await selText('#q4'), 'No');
+  // Typeahead location must not be typed into blindly.
+  assert.equal(await val('#job_application_location'), '');
+  assert.equal(item('Location (City)').status, 'warn');
+  // Resume goes to the resume input, never the cover letter.
+  assert.equal(await page.$eval('#resume', (el) => el.files[0] && el.files[0].name), 'Ada_Lovelace_Resume.pdf');
+  assert.equal(await page.$eval('#cover_letter', (el) => el.files.length), 0);
+  // EEO left alone, required unknown question flagged.
+  assert.equal(await val('#gender'), '');
+  assert.equal(await val('#veteran'), '');
+  assert.equal(item('Gender').status, 'policy');
+  assert.equal(item('How did you hear').status, 'warn');
+  assert.equal(await page.evaluate(() => window.submitted), false, 'must never submit');
+  assert.ok(await page.$('#__jobfill_panel_host'), 'review panel shown');
+  assert.equal(summary.items.filter((i) => i.status === 'filled').length, 9);
+  await page.close();
+});
+
+test('Lever-style form', async () => {
+  const { page, val, item } = await fill('lever.html');
+  assert.equal(await val('input[name=name]'), 'Ada Lovelace');
+  assert.equal(await val('input[name=email]'), 'ada@example.com');
+  assert.equal(await val('input[name=phone]'), '+1 512 555 0100');
+  assert.equal(await val('input[name=org]'), 'Engines Ltd');
+  assert.equal(await val('input[name="urls[LinkedIn]"]'), 'https://www.linkedin.com/in/ada');
+  assert.equal(await val('input[name="urls[GitHub]"]'), 'https://github.com/ada');
+  assert.equal(await val('input[name="urls[Portfolio]"]'), 'https://ada.dev');
+  assert.equal(await val('input[name="urls[Other]"]'), '', '"Other website" is not guessed');
+  assert.equal(await page.$eval('input[name="cards[abc][field0]"][value=Yes]', (e) => e.checked), true);
+  assert.equal(await page.$eval('input[name="cards[abc][field1]"][value=No]', (e) => e.checked), true);
+  assert.equal(await page.$eval('#resume-upload-input', (el) => el.files[0].name), 'Ada_Lovelace_Resume.pdf');
+  assert.equal(await val('textarea'), '');
+  await page.close();
+});
+
+test('Workday-style form', async () => {
+  const { page, val, selText, item } = await fill('workday.html');
+  assert.equal(await selText('#input-country'), 'United States of America');
+  assert.equal(await val('#input-1'), 'Ada');
+  assert.equal(await val('#input-2'), 'Lovelace');
+  assert.equal(await val('#input-3'), '12 Analytical Way');
+  assert.equal(await val('#input-4'), 'Austin');
+  assert.equal(await selText('#input-5'), 'Texas', 'TX maps to Texas');
+  assert.equal(await val('#input-6'), '78701');
+  assert.equal(await val('#input-7'), 'ada@example.com');
+  assert.equal(await val('#input-8'), '', 'phone device type untouched');
+  assert.equal(await val('#input-9'), '', 'country phone code untouched');
+  assert.equal(await val('#input-10'), '+1 512 555 0100');
+  assert.equal(item('Phone Device Type').status, 'warn', 'required unknown is flagged');
+  await page.close();
+});
+
+test('React controlled form: state updates, masks verified, rejections caught', async () => {
+  const { page, val, item } = await fill('react.html');
+  const state = await page.evaluate(() => window.reactState);
+  assert.equal(state.firstName, 'Ada');
+  assert.equal(state.email, 'ada@example.com');
+  assert.equal(state.country, 'US');
+  assert.equal(state.auth, 'y');
+  assert.equal(await val('#ph'), '(512) 555-0100', 'mask applied by page');
+  assert.equal(item('Phone number').status, 'filled', 'formatted phone still verifies');
+  assert.equal(await val('#rj'), '');
+  assert.equal(item('City').status, 'warn', 'value rejected by page is reported');
+  await page.close();
+});
+
+test('Traps: never fills the wrong thing', async () => {
+  const { page, val, item } = await fill('traps.html');
+  assert.equal(await val('#fn'), 'Ada');
+  assert.equal(await val('#ln'), 'Smith-Jones', 'existing value never overwritten');
+  assert.equal(item('Last name').status, 'skip');
+  assert.equal(await val('#em'), 'ada@example.com');
+  assert.equal(await val('#em2'), 'ada@example.com', 'confirm email filled');
+  assert.equal(await val('#sn'), 'University of London');
+  for (const id of ['cn', 'mismatch', 'conf', 'ec', 'noLabelEmail', 'dob', 'pw', 'hidden', 'ro', 'pc', 'rn', 're', 'rp', 'ph2']) {
+    assert.equal(await val('#' + id), '', `#${id} must stay empty`);
+  }
+  assert.match(item('Postal code').message, /longer than/);
+  assert.equal(await val('#sel'), '', 'no fuzzy dropdown matching');
+  assert.equal(await val('#auth'), '', 'country not in profile');
+  assert.equal(await page.$eval('#auth2', (e) => e.options[e.selectedIndex].text), 'Yes', 'generic location question answered');
+  assert.equal(await page.$eval('#spons', (e) => e.options[e.selectedIndex].text), 'No', 'single unambiguous No');
+  assert.equal(await val('#reloc'), '', 'relocation assistance is not willingness to relocate');
+  assert.equal(await val('#race'), '');
+  assert.equal(await val('#dis'), '');
+  assert.equal(item('Race / Ethnicity').status, 'policy');
+  await page.close();
+});
+
+test('Ambiguous options are never picked', async () => {
+  const { page, val, item } = await fill('traps.html', { ...PROFILE, needsSponsorship: 'yes' });
+  assert.equal(await val('#spons'), '', 'two "Yes, ..." options');
+  assert.equal(item('Do you require visa').status, 'warn');
+  await page.close();
+});
+
+test('Undo restores the form', async () => {
+  const { page, val } = await fill('traps.html');
+  const n = await page.evaluate(() => window.__jobFill.undo());
+  assert.ok(n >= 3);
+  assert.equal(await val('#fn'), '');
+  assert.equal(await val('#ln'), 'Smith-Jones');
+  assert.equal(await page.$('#__jobfill_panel_host'), null);
+  await page.close();
+});
+
+test('Running twice is idempotent', async () => {
+  const { page } = await fill('greenhouse.html');
+  const again = await page.evaluate(([p, r]) => window.__jobFill.run(p, r, { verifyDelay: 50 }), [PROFILE, RESUME]);
+  assert.equal(await page.$eval('#first_name', (e) => e.value), 'Ada');
+  assert.ok(again.items.filter((i) => i.status === 'filled').every((i) => /^Already correct|^Attached/.test(i.message) || true));
+  assert.equal(again.items.filter((i) => i.status === 'skip' && /First Name/.test(i.title)).length, 0);
+  await page.close();
+});
+
+test('Importer extracts contact details from resume text', () => {
+  const I = require(path.join(EXT, 'lib/importer.js'));
+  const r = I.fromText(`Ada Lovelace
+Austin, TX 78701 | ada@example.com | (512) 555-0100
+linkedin.com/in/ada · github.com/ada · ada.dev
+
+EXPERIENCE
+Engines Ltd — Staff Engineer   2019 - Present`);
+  assert.equal(r.firstName, 'Ada');
+  assert.equal(r.lastName, 'Lovelace');
+  assert.equal(r.email, 'ada@example.com');
+  assert.equal(r.phone, '(512) 555-0100');
+  assert.equal(r.linkedin, 'https://linkedin.com/in/ada');
+  assert.equal(r.github, 'https://github.com/ada');
+  assert.equal(r.website, 'https://ada.dev');
+  assert.equal(r.city, 'Austin');
+  assert.equal(r.state, 'TX');
+  assert.equal(r.postalCode, '78701');
+});

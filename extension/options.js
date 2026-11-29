@@ -1,0 +1,123 @@
+(function () {
+  'use strict';
+  const F = window.JobFillFields;
+  const I = window.JobFillImporter;
+  const $ = (id) => document.getElementById(id);
+  const HINTS = {
+    phone: 'Include country code if you apply abroad, e.g. +1 512 555 0100',
+    country: 'e.g. United States',
+    state: 'e.g. TX or Texas',
+    location: 'Used for "Location" boxes, e.g. Austin, TX',
+    fullName: 'Leave blank to use first + last name',
+    authCountries: 'Eligibility questions that name a country are only answered if it is listed here. Comma-separated.',
+    salary: 'Only filled into boxes clearly asking for expected salary',
+  };
+  const EXTRA = [{ key: 'authCountries', title: 'Countries the eligibility answers apply to', group: 'Eligibility', kind: 'text' }];
+  let resumeFile = null;
+
+  function build() {
+    const groups = {};
+    for (const f of [...F.FIELDS, ...EXTRA]) {
+      if (f.kind === 'file') continue;
+      (groups[f.group] = groups[f.group] || []).push(f);
+    }
+    $('fields').innerHTML = Object.entries(groups).map(([g, list]) => `
+      <h2>${g}</h2><div class="grid">${list.map((f) => `
+        <div class="f" data-key="${f.key}">
+          <label for="f_${f.key}">${f.title}</label>
+          ${f.kind === 'yesno'
+            ? `<select id="f_${f.key}"><option value="">— don't answer —</option><option value="yes">Yes</option><option value="no">No</option></select>`
+            : `<input id="f_${f.key}" autocomplete="off" spellcheck="false">`}
+          ${HINTS[f.key] ? `<div class="hint">${HINTS[f.key]}</div>` : ''}
+          <div class="err"></div>
+        </div>`).join('')}</div>`).join('');
+    document.querySelectorAll('.f input, .f select').forEach((el) => el.addEventListener('input', () => el.closest('.f').classList.remove('imported')));
+  }
+
+  function read() {
+    const p = {};
+    document.querySelectorAll('.f[data-key]').forEach((d) => { p[d.dataset.key] = $('f_' + d.dataset.key).value.trim(); });
+    return p;
+  }
+  function write(p) {
+    for (const [k, v] of Object.entries(p || {})) { const el = $('f_' + k); if (el) el.value = v; }
+  }
+
+  function validate(p) {
+    const errs = {};
+    if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)) errs.email = 'Not a valid email address.';
+    if (p.phone && F.digits(p.phone).length < 7) errs.phone = 'Phone number looks too short.';
+    for (const k of ['linkedin', 'github', 'website']) {
+      if (p[k] && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(p[k]) && !/^[^\s.]+\.[^\s]+$/.test(p[k])) errs[k] = 'Not a valid URL.';
+    }
+    if (p.linkedin && !/linkedin\.com/i.test(p.linkedin)) errs.linkedin = 'Should be a linkedin.com URL.';
+    if (p.github && !/github\.com/i.test(p.github)) errs.github = 'Should be a github.com URL.';
+    if ((p.workAuthorized || p.needsSponsorship) && !p.authCountries) errs.authCountries = 'Needed so eligibility answers are only used for the right country.';
+    return errs;
+  }
+
+  async function save() {
+    const p = read();
+    for (const k of ['linkedin', 'github', 'website']) if (p[k] && !/^https?:\/\//i.test(p[k])) p[k] = 'https://' + p[k];
+    const errs = validate(p);
+    document.querySelectorAll('.f .err').forEach((e) => { e.textContent = ''; });
+    for (const [k, msg] of Object.entries(errs)) { const d = document.querySelector(`.f[data-key="${k}"] .err`); if (d) d.textContent = msg; }
+    if (Object.keys(errs).length) { $('saved').textContent = 'Fix the highlighted fields first.'; $('saved').className = 'warn-text'; return; }
+    const pending = document.querySelectorAll('.f.imported').length;
+    await chrome.storage.local.set({ profile: p, resumeFile });
+    document.querySelectorAll('.f.imported').forEach((d) => d.classList.remove('imported'));
+    write(p);
+    $('saved').className = 'muted';
+    $('saved').textContent = pending ? `Saved (including ${pending} imported value(s) you reviewed).` : 'Saved.';
+  }
+
+  function applySuggestions(s, source) {
+    let n = 0;
+    for (const [k, v] of Object.entries(s)) {
+      const el = $('f_' + k);
+      if (!el || !v || el.value.trim()) continue; // never overwrite what the user typed
+      el.value = v;
+      el.closest('.f').classList.add('imported');
+      n++;
+    }
+    $('importMsg').textContent = n ? `${n} value(s) imported from ${source}. Check the orange fields, then Save.` : `Nothing new found in ${source} (existing values are never overwritten).`;
+  }
+
+  async function init() {
+    build();
+    const { profile = {}, resumeFile: rf = null } = await chrome.storage.local.get(['profile', 'resumeFile']);
+    write(profile);
+    resumeFile = rf;
+    $('resumeName').textContent = rf ? `Saved: ${rf.name} (${Math.round(rf.size / 1024)} KB)` : 'No resume file saved yet.';
+  }
+
+  $('save').onclick = save;
+  $('importText').onclick = () => applySuggestions(I.fromText($('paste').value), 'the pasted text');
+  $('importJsonBtn').onclick = () => $('importJson').click();
+  $('importJson').onchange = async (e) => {
+    try { applySuggestions(I.fromJsonResume(JSON.parse(await e.target.files[0].text())), 'the JSON Resume'); }
+    catch (err) { $('importMsg').textContent = 'That file is not valid JSON Resume.'; }
+  };
+  $('resumeInput').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { $('resumeName').textContent = 'File is over 8 MB — most application sites reject that.'; return; }
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    resumeFile = { name: file.name, type: file.type, size: file.size, data: btoa(bin) };
+    $('resumeName').textContent = `Ready: ${file.name} — click Save.`;
+    if (file.type === 'text/plain' && !$('paste').value) $('paste').value = new TextDecoder().decode(buf);
+  };
+  $('export').onclick = () => {
+    const blob = new Blob([JSON.stringify({ profile: read() }, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'job-autofill-profile.json' });
+    a.click();
+  };
+  $('importProfileBtn').onclick = () => $('importProfile').click();
+  $('importProfile').onchange = async (e) => {
+    try { write(JSON.parse(await e.target.files[0].text()).profile); $('saved').textContent = 'Restored — click Save to keep it.'; }
+    catch (err) { $('saved').textContent = 'Not a valid backup file.'; }
+  };
+  init();
+})();

@@ -1,0 +1,33 @@
+<!doctype html><html><body>
+<form>
+  <h2>About you</h2>
+  <label for="fn">First name</label><input id="fn" name="first_name">
+  <label for="ln">Last name</label><input id="ln" name="last_name" value="Smith-Jones">
+  <label for="em">Email</label><input id="em" type="email" name="email">
+  <label for="em2">Confirm email</label><input id="em2" type="email" name="email_confirm">
+  <label for="cn">Company name</label><input id="cn" name="company_name">
+  <label for="sn">School name</label><input id="sn" name="school_name">
+  <label for="mismatch">Middle name</label><input id="mismatch" name="first_name_2">
+  <label for="conf">Last name</label><input id="conf" name="first_name_x" autocomplete="given-name">
+  <label for="ec">Emergency contact phone</label><input id="ec" type="tel" name="phone">
+  <label for="noLabelEmail"></label><input id="noLabelEmail" type="email" name="manager_email">
+  <label for="dob">Date of birth</label><input id="dob" name="dob">
+  <label for="pw">Password</label><input id="pw" type="password">
+  <input id="hidden" type="text" name="email" style="display:none">
+  <label for="ro">Phone</label><input id="ro" name="phone" readonly>
+  <label for="pc">Postal code</label><input id="pc" name="zip" maxlength="3">
+  <label for="sel">Country</label><select id="sel"><option value="">Select</option><option>United States (+1)</option><option>Canada (+1)</option></select>
+  <label for="auth">Are you authorized to work in Germany?</label><select id="auth"><option value="">-</option><option>Yes</option><option>No</option></select>
+  <label for="auth2">Are you legally authorized to work in the country in which this job is located?</label><select id="auth2"><option value="">-</option><option>Yes</option><option>No</option></select>
+  <label for="spons">Do you require visa sponsorship?</label><select id="spons"><option value="">-</option><option>Yes, now</option><option>Yes, in the future</option><option>No</option></select>
+  <label for="reloc">Do you require relocation assistance?</label><select id="reloc"><option value="">-</option><option>Yes</option><option>No</option></select>
+  <label for="race">Race / Ethnicity</label><select id="race"><option value="">-</option><option>Decline</option></select>
+  <label for="dis">Do you have a disability?</label><select id="dis"><option value="">-</option><option>Yes</option><option>No</option></select>
+  <h2>References</h2>
+  <label for="rn">Full name</label><input id="rn" name="ref_name">
+  <label for="re">Email</label><input id="re" name="ref_email" type="email">
+  <label for="rp">Phone</label><input id="rp" name="ref_phone">
+  <h2>Work history</h2>
+  <label for="ph2">Phone</label><input id="ph2" name="work_phone">
+</form>
+</body></html>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { width: 360px; padding: 14px; margin: 0; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row button { flex: 1; }
+  ul { list-style: none; padding: 0; margin: 8px 0 0; max-height: 300px; overflow: auto; }
+  li { padding: 6px 0; border-top: 1px solid var(--line); }
+  li .t { font-weight: 600; }
+  li .m { color: var(--muted); }
+  .warn .t::before { content: "● "; color: var(--warn); }
+  .filled .t::before { content: "● "; color: var(--ok); }
+  .skip .t::before, .policy .t::before { content: "● "; color: var(--muted); }
+</style>
+</head>
+<body>
+  <h1 style="font-size:16px;margin:0 0 6px">Job Application Autofill</h1>
+  <div id="status" class="muted">Loading…</div>
+  <div class="row"><button id="fill" class="primary">Fill this page</button><button id="undo">Undo</button></div>
+  <div id="iframe" class="callout" hidden>
+    Part of this form is embedded from another site, and the extension doesn't have access to it yet.
+    <button id="grant" style="margin-top:6px">Allow on embedded forms</button>
+  </div>
+  <div id="summary"></div>
+  <ul id="items"></ul>
+  <div class="row"><button id="opts">Edit my profile</button></div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

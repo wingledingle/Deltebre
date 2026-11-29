@@ -1,0 +1,39 @@
+<!doctype html><html><body>
+<form method="POST" action="/apply">
+ <h4>Submit your application</h4>
+ <ul>
+  <li class="application-question"><label><div class="application-label">Resume/CV<span class="required">✱</span></div>
+     <div class="application-field"><input type="file" name="resume" id="resume-upload-input" style="opacity:0;position:absolute;width:1px;height:1px"></div></label></li>
+  <li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div>
+     <div class="application-field"><input type="text" name="name" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div>
+     <div class="application-field"><input type="email" name="email" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Phone</div>
+     <div class="application-field"><input type="text" name="phone"></div></label></li>
+  <li class="application-question"><label><div class="application-label">Current company</div>
+     <div class="application-field"><input type="text" name="org"></div></label></li>
+ </ul>
+ <h4>Links</h4>
+ <ul>
+  <li class="application-question"><label><div class="application-label">LinkedIn URL</div><div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+  <li class="application-question"><label><div class="application-label">GitHub URL</div><div class="application-field"><input type="text" name="urls[GitHub]"></div></label></li>
+  <li class="application-question"><label><div class="application-label">Portfolio URL</div><div class="application-field"><input type="text" name="urls[Portfolio]"></div></label></li>
+  <li class="application-question"><label><div class="application-label">Other website</div><div class="application-field"><input type="text" name="urls[Other]"></div></label></li>
+ </ul>
+ <h4>Additional questions</h4>
+ <ul>
+  <li class="application-question custom-question">
+    <div class="application-label">Are you at least 18 years of age?<span class="required">✱</span></div>
+    <div class="application-field"><ul>
+      <li><label><input type="radio" name="cards[abc][field0]" value="Yes" required><span class="application-answer-alternative">Yes</span></label></li>
+      <li><label><input type="radio" name="cards[abc][field0]" value="No"><span class="application-answer-alternative">No</span></label></li>
+    </ul></div></li>
+  <li class="application-question custom-question">
+    <div class="application-label">Are you willing to relocate to New York?</div>
+    <div class="application-field"><ul>
+      <li><label><input type="radio" name="cards[abc][field1]" value="Yes"><span>Yes</span></label></li>
+      <li><label><input type="radio" name="cards[abc][field1]" value="No"><span>No</span></label></li>
+    </ul></div></li>
+  <li class="application-question"><div class="application-label">Additional information</div><div class="application-field"><textarea name="comments"></textarea></div></li>
+ </ul>
+</form></body></html>

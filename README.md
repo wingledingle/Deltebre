@@ -1,0 +1,77 @@
+# Job Application Autofill (Chromium extension)
+
+Fills job application forms from your saved profile, built so that what it fills is right.
+
+## Install (Chrome, Edge, Brave, Arc, any Chromium browser)
+
+1. Download this repo (or `git clone` it).
+2. Open `chrome://extensions` and switch on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `extension/` folder.
+4. The profile page opens. Paste your resume text (or load a JSON Resume file). Fields it imports are
+   **highlighted orange**, so check each one, fill in the rest, attach your resume PDF, then **Save**.
+
+To fill an application, open it and click the toolbar icon, then **Fill this page**. You can also press
+**Alt+Shift+F**.
+
+## How it keeps fills correct
+
+A tool that guesses will put your phone number in the "Emergency contact" box sooner or later. This one
+only fills a field when it's sure, and **reports everything else to you** in a panel on the page:
+
+| Panel group | Meaning |
+|---|---|
+| 🟢 **Filled & verified** | Filled, then read back after the page re-rendered, and the value is what was intended. |
+| 🟠 **Needs your attention** | Required fields it couldn't fill, unclear labels, values the page rejected or reformatted wrongly, dropdowns with no exact matching option. |
+| ⚪ **Left unchanged / left for you** | Fields that already had a value, and sensitive questions it never answers. |
+
+The rules it follows:
+
+- **It never submits** and never clicks buttons.
+- **It never overwrites** anything already filled in.
+- **It fills only on a confident match.** Labels must match as a whole ("Company name" is never read
+  as "name"). A visible label beats hidden developer ids. If two signals disagree, it asks you.
+- **It never answers EEO or sensitive questions:** gender, race, veteran status, disability, DOB, SSN,
+  passwords, signatures.
+- **It skips fields about other people:** sections for references, emergency contacts, referrals
+  and past employers.
+- **It picks dropdown and Yes/No options only on an exact match.** "United States (+1)" in a phone-code
+  list isn't picked, and when two options both start with "Yes" (like "Yes, now" and "Yes, in the
+  future") it asks you.
+- **Eligibility answers are country-aware.** "Authorized to work in Germany?" isn't answered unless
+  Germany is in your profile's country list.
+- **Search-as-you-type fields** (like Greenhouse's location box) are flagged with the value to type,
+  because typing without picking a suggestion leaves the field invalid.
+- **Values that are too long** for a box's character limit are flagged, not cut short.
+- **One field per profile value.** If a second "Phone" box shows up, it's flagged, not filled again.
+  The exception is "Confirm email".
+- **Undo** clears everything it filled.
+
+## What it does *not* do (yet)
+
+- **Repeating work-history and education sections** (Workday's "My Experience" pages, for example).
+  It leaves these for you rather than risk putting the wrong job in the wrong slot.
+- **Custom dropdowns** built from `<div>`s (react-select, Workday's prompt widgets). Only native
+  `<select>` and radio buttons are chosen automatically. Custom ones are flagged.
+- **Free-text questions** ("Why do you want to work here?").
+- **Reading PDFs directly.** Paste the text into the profile page instead. Imported values always
+  wait for your review.
+
+## Permissions
+
+- `activeTab` + `scripting`: run only on the tab you clicked, only when you click.
+- `storage`: your profile and resume are kept locally in the browser. Nothing is sent anywhere.
+- Optional "all sites" access: only if you click **Allow on embedded forms**. Some companies embed the
+  application from another site in an iframe, and Chrome requires this for the extension to reach it.
+
+## Development
+
+```bash
+npm install
+npm test        # 13 tests: ATS-style fixtures, React forms, traps, and the real extension in Chromium
+```
+
+- `extension/lib/fields.js`: profile schema and matching rules (the place to add a field)
+- `extension/content/filler.js`: in-page matching, filling, verification and the review panel
+- `extension/lib/importer.js`: resume text / JSON Resume to profile suggestions
+- `tests/fixtures/`: Greenhouse-, Lever- and Workday-style forms, a React form, and `traps.html`
+  (fields that must **not** be filled)
