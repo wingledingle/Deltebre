@@ -57,9 +57,6 @@ DENVER: list[Source] = [
     # ------------------------------------------------------------------ music venues
     S("redrocks", "Red Rocks Amphitheatre", "https://www.redrocksonline.com/events/", "redrocks", "HTML cards",
       default_free=False, default_categories=["Music"], default_address="18300 W Alameda Pkwy, Morrison, CO 80465"),
-    S("fillmore", "Fillmore Auditorium", "https://www.fillmoreauditorium.org/events", "jsonld", "schema.org JSON-LD",
-      config={"urls": ["https://www.fillmoreauditorium.org/events"]}, default_free=False,
-      default_categories=["Music"], default_address="1510 N Clarkson St, Denver, CO 80218"),
     S("oriental", "Oriental Theater", "https://www.theorientaltheater.com/", "jsonld", "schema.org JSON-LD",
       config={"urls": ["https://www.theorientaltheater.com/"]}, default_free=False,
       default_venue="Oriental Theater", default_address="4335 W 44th Ave, Denver, CO 80212"),

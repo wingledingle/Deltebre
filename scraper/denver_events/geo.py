@@ -64,6 +64,10 @@ def in_metro(ev: Event) -> bool:
         return False
     if ev.neighborhood in ("Boulder", "Fort Collins", "Mountain Towns"):
         return False
+    # an outside town named in the venue or title ("Breckenridge Distillery Christmas Pop-Up")
+    if OUTSIDE_CITIES.search(f"{ev.venue} {ev.title}") and not re.search(r"\bdenver\b", ev.address, re.I) \
+            and not _coords(ev):
+        return False
     c = _coords(ev)
     if c:
         return km(c, DOWNTOWN) <= METRO_RADIUS_KM

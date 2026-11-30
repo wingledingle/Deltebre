@@ -194,3 +194,41 @@ def test_dedupe_title_containment_same_venue():
     b = ev(source="do303", title="Colorado Ballet - The Nutcracker", venue="Ellie Caulkins Opera House", source_id="1")
     c = ev(source="do303", title="International Youth Ballet's Nutcracker", venue="Parsons Theatre", source_id="2")
     assert len(merge_duplicates([a, b, c], {})) == 2
+
+
+def test_jsonld_midnight_utc_is_date_only():
+    o = {"@type": "Event", "name": "Imminence", "startDate": "2026-12-03T00:00:00+00:00"}
+    e = event_from_jsonld(o, SRC)
+    assert e.start.date() == date(2026, 12, 3) and e.all_day
+
+
+def test_clyfford_bare_start_time_takes_correct_half_day():
+    from types import SimpleNamespace
+    from denver_events.adapters import venues
+    html = ('<div class="recent-news-box"><h4><a href="https://x/a">Maker Mornings</a></h4>'
+            '<small>Sat, Dec 12, 2026 10:30 - 12:30 PM MST</small></div>'
+            '<div class="recent-news-box"><h4><a href="https://x/b">Evening Talk</a></h4>'
+            '<small>Sat, Dec 12, 2026 06:00 - 08:00 PM MST</small></div>')
+    ctx = SimpleNamespace(http=SimpleNamespace(get=lambda u: html))
+    out = {e.title: (e.start.hour, e.start.minute, e.end.hour) for e in venues.clyffordstill(ctx, SRC)}
+    assert out == {"Maker Mornings": (10, 30, 12), "Evening Talk": (18, 0, 20)}
+
+
+def test_title_free_day_beats_aggregator_price():
+    e = ev(title="SCFD Free Day at the Denver Art Museum", price_min=15.0, price_max=15.0, is_free=False)
+    classify_price(e, SRC)
+    assert e.price_type == "free"
+
+
+def test_online_and_outside_town_filtered():
+    from denver_events.pipeline import ONLINE
+    from denver_events.geo import in_metro
+    assert ONLINE.search("Online") and ONLINE.search("Zoom") and not ONLINE.search("Onlinebrew Taproom")
+    assert not in_metro(ev(title="Breckenridge Distillery Christmas Pop-Up", venue="Distillery", address="1925 Airport Rd"))
+
+
+def test_more_junk():
+    from denver_events.pipeline import JUNK
+    for t in ("Spring 2027 Tuition Payment Deadline", "Fall 2026 Grades Available Online in Student Hub",
+              "true. boutique 20% off everything", "New Birthday Brunch Deal at Tamayo", "Dazzle Membership"):
+        assert JUNK.search(t), t

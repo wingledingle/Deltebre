@@ -340,22 +340,31 @@ def jsonld_pages(ctx: Ctx, src: Source) -> Iterator[Event]:
 def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
     days = min((ctx.end.date() - ctx.start.date()).days, src.config.get("max_days", 30))
 
-    def fetch(i):
+    # Each day's listing shows only 30 items (more pages are loaded by JavaScript). A second pass on the
+    # "Concert" facet recovers many of the rest.
+    jobs = [(i, f) for i in range(days + 1) for f in ("", "&feature=Concert")]
+
+    def fetch(job):
+        i, facet = job
         d = (ctx.start + timedelta(days=i)).date()
         try:
-            return d, ctx.http.get(f"https://www.westword.com/eventsearch/?narrowByDate={d.isoformat()}")
+            return d, ctx.http.get(f"https://www.westword.com/eventsearch/?narrowByDate={d.isoformat()}{facet}")
         except Exception as e:  # noqa: BLE001
-            ctx.warn(f"westword {d}: {e}")
+            ctx.warn(f"westword {d}{facet}: {e}")
             return d, ""
 
+    seen_day: set[tuple] = set()
     with ThreadPoolExecutor(4) as ex:
-        for d, html in ex.map(fetch, range(days + 1)):
+        for d, html in ex.map(fetch, jobs):
             if not html:
                 continue
             for it in soup(html).select(".events-calendar__list-item"):
                 a = it.select_one(".event-title a[href]")
-                if not a:
+                if not a or (a["href"], d) in seen_day:
                     continue
+                seen_day.add((a["href"], d))
+                tix = it.select_one(".event-tickets")
+                price = tix.get_text(" ", strip=True) if tix else ""
                 occ = (it.select_one(".event-occurrences") or it).get_text(" ", strip=True)
                 t = parse_time(occ)
                 loc = it.select_one(".event-location-name")
@@ -368,4 +377,5 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                     image=img["src"] if img else "", venue=loc.get_text(" ", strip=True) if loc else "",
                     address=addr.get_text(" ", strip=True).lstrip(", ") if addr else "",
                     description=occ if recurring else "", tags=["recurring"] if recurring else [],
+                    price_text=price, is_free=True if re.fullmatch(r"\s*free\s*", price, re.I) else None,
                 )

@@ -101,6 +101,9 @@ def _offers(o) -> tuple[Optional[float], Optional[float], str, str, Optional[boo
 def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
     title = clean_title(o.get("name") or "")
     sd = o.get("startDate")
+    if isinstance(sd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?(Z|\+00:00)", sd):
+        sd = sd[:10]   # "2026-12-03T00:00:00+00:00" means "Dec 3", not "Dec 2, 5 pm Denver"
+        o = dict(o, startDate=sd)
     start = parse_dt(sd)
     if not title or not start:
         return None

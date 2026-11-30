@@ -199,8 +199,11 @@ def classify_price(ev: Event, src: Source) -> None:
         elif src.default_free is not None:
             ev.is_free = src.default_free
             ev.price_inferred = True
-    if ev.is_free is True and ev.price_min not in (None, 0) and not text_says_free(ev.price_text):
+    if ev.is_free is True and ev.price_min not in (None, 0) and not text_says_free(ev.price_text) \
+            and not re.search(r"\bfree (day|admission|entry|event|night|show|concert)\b|^free\b", ev.title, re.I):
         ev.is_free = False
+    if ev.is_free is False and re.search(r"\bfree (day|admission|entry)\b", ev.title, re.I):
+        ev.is_free, ev.price_min, ev.price_max, ev.price_text = True, None, None, "Free admission"
     ev.price_type = "free" if ev.is_free is True else "paid" if ev.is_free is False else "unknown"
     if not ev.price_text:
         if ev.is_free:

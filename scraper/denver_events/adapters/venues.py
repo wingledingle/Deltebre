@@ -183,11 +183,11 @@ def clyffordstill(ctx: Ctx, src: Source) -> Iterator[Event]:
         if m:
             h1, m1, ap1, h2, m2, ap2 = m.groups()
             ap1 = ap1 or ap2
-            st = parse_time(f"{h1}:{m1} {ap1}")
-            # "09:00 - 10:00 AM" -> start inherits AM; "11:00 - 01:00 PM" -> start is AM
-            if st and not m.group(3) and int(h1) > int(h2) and int(h1) != 12:
-                st = parse_time(f"{h1}:{m1} am")
             en = parse_time(f"{h2}:{m2} {ap2}")
+            st = parse_time(f"{h1}:{m1} {ap1}")
+            # bare start ("10:30 - 12:30 PM"): if taking the end's am/pm puts it after the end, flip it
+            if st and en and not m.group(3) and st > en:
+                st = parse_time(f"{h1}:{m1} {'am' if ap2.lower() == 'pm' else 'pm'}")
         start = combine(d, st)
         yield Event(source=src.key, title=clean_title(_txt(a)), start=start,
                     end=combine(d, en) if en and combine(d, en) > start else None, all_day=st is None,

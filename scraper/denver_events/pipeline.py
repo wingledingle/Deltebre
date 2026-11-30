@@ -70,7 +70,12 @@ JUNK = re.compile(
     r"full-semester classes|census date|"
     r"(add|drop) deadline|tuition (due|deadline)|registration (opens|closes|deadline)|financial aid deadline|"
     r"faculty (and|&) staff|staff only|employees only|closed for (the )?holiday|office closed|campus closed|"
-    r"no classes|classes (begin|end|resume)|grades due|holiday hours|management holiday party)\b", re.I)
+    r"no classes|classes (begin|end|resume)|grades (due|available)|grade available|holiday hours|"
+    r"management holiday party|payment deadline|application deadline|tuition payment|\d+% off|"
+    r"birthday (brunch )?deal|membership$|we create real estate investors|real estate investing (seminar|class))\b",
+    re.I)
+ONLINE = re.compile(r"^(online|zoom|virtual|livestream|webinar|online event|google meet|microsoft teams)\b|"
+                    r"\b(online|virtual|zoom) (only|event|webinar|class|session)\b", re.I)
 
 
 def is_ongoing(ev: Event) -> bool:
@@ -123,8 +128,13 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 continue
             if not base.within(ctx, ev):
                 continue
+            if ONLINE.search(ev.venue or "") or ONLINE.search(ev.title):
+                ctx.stats["online"] = ctx.stats.get("online", 0) + 1
+                continue
             if not ev.venue:
                 ev.venue = src.default_venue
+            if not ev.url:
+                ev.url = src.homepage   # always give people somewhere to click
             ev.address = clean_address(ev.address or src.default_address)
             classify_price(ev, src)
             classify_categories(ev, src)
