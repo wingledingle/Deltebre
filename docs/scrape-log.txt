@@ -1,44 +1,36 @@
-Scraping denver: 40 sources, 60 days -> ../data/events.db
-  [ok  ] oriental            18 events     1.0s  
-  [ok  ] redrocks            33 events     1.4s  
-  [ok  ] fillmore            13 events     1.7s  
-  [ok  ] msudenver           29 events     1.9s  
-  [ok  ] cervantes           49 events     1.1s  
-  [ok  ] hq                  25 events     1.7s  
-  [ok  ] larimerlounge       54 events     1.0s  
-  [ok  ] lostlake            15 events     0.6s  
+Scraping denver: 39 sources, 60 days -> ../data/events.db
+  [ok  ] redrocks            33 events     2.0s  
+  [ok  ] cervantes           49 events     0.9s  
+  [ok  ] globehall           15 events     0.5s  
+  [ok  ] larimerlounge       54 events     0.6s  
+  [ok  ] visitdenver         36 events     4.4s  
+  [ok  ] lostlake            15 events     0.7s  
   [ok  ] swallowhill          8 events     0.5s  
-  [ok  ] comedylounge         6 events     0.9s  
-  [ok  ] improv              12 events     1.0s  
-  [ok  ] dcpa                 9 events     1.4s  
-  [ok  ] globehall           15 events     2.6s  
-  [ok  ] denverzoo            2 events     0.5s  
-  [ok  ] clyffordstill       18 events     0.5s  
-  [ok  ] butterfly           34 events     0.7s  
-  [ok  ] botanicgardens       2 events     1.0s  
-  [ok  ] buntport            11 events     1.8s  
-  [ok  ] fourmile             5 events     1.6s  
-  [ok  ] wings                9 events     1.7s  
-  [ok  ] denverastro         10 events     2.2s  
-  [ok  ] mcgregor            32 events     1.6s  
-  [ok  ] visitdenver         36 events     9.9s  
-  [ok  ] dairyblock          53 events     2.6s  
-  [ok  ] avalanche           14 events     0.5s  
-  [ok  ] broncos              2 events     0.2s  
-  [ok  ] nuggets             15 events     1.7s  
-  [ok  ] larimersquare       12 events     5.7s  
-  [EMPTY] rockies              0 events     0.5s  
-  [EMPTY] cityparkjazz         0 events     0.8s  
-  [ok  ] stanley             45 events     7.5s  
-  [ok  ] santafe             11 events     7.0s  
-  [ok  ] westword          1020 events    16.3s  
-  [ok  ] auraria_library      3 events    16.9s  
-  [ok  ] dpl                944 events    17.4s  
-  [EMPTY] levitt               0 events     9.9s  
-  [ok  ] allevents          274 events    31.3s  
-  [ok  ] do303             2716 events    37.3s  
-  [ok  ] meetup             691 events    45.2s  
-  [ok  ] eventbrite        3911 events   315.7s  
-
-{'raw': 10156, 'out_of_area': 1202, 'deduped': 7922, 'sources_live': 37, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 40, 'requests': 802, 'seconds': 316.6}
-exit=0
+  [ok  ] dcpa                 9 events     0.6s  
+  [ok  ] improv              12 events     0.7s  
+  [ok  ] comedylounge         6 events     1.0s  
+  [ok  ] denverzoo            2 events     0.3s  
+  [ok  ] butterfly           34 events     0.6s  
+  [ok  ] clyffordstill       18 events     0.6s  
+  [ok  ] buntport            11 events     2.8s  
+  [ok  ] fourmile             5 events     0.6s  
+  [ok  ] msudenver           26 events     9.3s  
+  [ok  ] wings                9 events     0.6s  
+  [ok  ] denverastro         10 events     2.0s  
+  [ok  ] larimersquare       11 events     2.0s  
+  [ok  ] botanicgardens       2 events     3.9s  
+  [ok  ] mcgregor            32 events     0.6s  
+  [ok  ] dairyblock          53 events     0.9s  
+  [ok  ] nuggets             15 events     1.1s  
+  [ok  ] avalanche           14 events     0.2s  
+  [ok  ] stanley             44 events     2.9s  
+  [ok  ] broncos              2 events     0.5s  
+  [EMPTY] rockies              0 events     0.4s  
+  [ok  ] santafe             11 events     2.8s  
+  [EMPTY] cityparkjazz         0 events     0.5s  
+  [ok  ] auraria_library      3 events    16.8s  
+  [EMPTY] levitt               0 events     2.5s  
+  [ok  ] dpl                944 events    17.3s  
+  [ok  ] allevents          275 events    17.4s  
+  [ok  ] do303             2704 events    24.4s  
+  [ok  ] westword          1155 events    32.2s  

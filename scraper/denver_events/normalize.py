@@ -45,7 +45,7 @@ def parse_dt(value, *, default_tz=TZ) -> Optional[datetime]:
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=default_tz)
-    return dt.astimezone(TZ)
+    return dt.astimezone(TZ).replace(microsecond=0)
 
 
 def is_date_only(value) -> bool:
@@ -117,6 +117,7 @@ def clean_text(s: str | None, limit: int = 1200) -> str:
     s = re.sub(r"<(br|/p|/div|/li)\s*/?>", "\n", str(s), flags=re.I)
     s = _TAG_RE.sub(" ", s)
     s = htmllib.unescape(htmllib.unescape(s))
+    s = _TAG_RE.sub(" ", s)          # entity-encoded tags ("&lt;/p&gt;") only appear after unescaping
     s = s.replace("\xa0", " ")
     s = re.sub(r"[ \t\r\f\v]+", " ", s)
     s = re.sub(r"\s*\n\s*", "\n", s).strip()
@@ -449,4 +450,40 @@ def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[
                 best.categories.remove("Other")
             best.price_type = "free" if best.is_free is True else "paid" if best.is_free is False else "unknown"
             out.append(best)
+    return out
+
+
+def absorb_into_ongoing(events: list[Event], priority: dict[str, int]) -> list[Event]:
+    """A one-day copy of an ongoing event (e.g. AllEvents' 'Zoo Lights' tonight vs Visit Denver's
+    'Zoo Lights, Nov 20 – Jan 3') shows up twice. Fold such copies into the ongoing record."""
+    ongoing = [e for e in events if e.end and e.end - e.start > timedelta(days=1)]
+    if not ongoing:
+        return events
+    by_word: dict[str, list[Event]] = {}
+    for o in ongoing:
+        for w in set(_STOP.sub(" ", _full_norm(o.title)).split()):
+            if len(w) > 3:
+                by_word.setdefault(w, []).append(o)
+    out = []
+    for e in events:
+        if e.end and e.end - e.start > timedelta(days=1):
+            out.append(e)
+            continue
+        target = None
+        words = {w for w in _STOP.sub(" ", _full_norm(e.title)).split() if len(w) > 3}
+        for w in words:
+            for o in by_word.get(w, []):
+                if o.start.date() <= e.start.date() <= o.end.date() and venues_compatible(o, e) \
+                        and (bool(_venue_tokens(o.venue) & _venue_tokens(e.venue)) or title_similar(o, e)) \
+                        and title_similar(o, e):
+                    target = o
+                    break
+            if target:
+                break
+        if target is None:
+            out.append(e)
+            continue
+        if e.source != target.source and all(a["source"] != e.source for a in target.also_on):
+            target.also_on.append({"source": e.source, "url": e.url})
+        _absorb(target, e) if not target.description else None
     return out

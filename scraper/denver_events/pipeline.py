@@ -14,7 +14,7 @@ from .adapters import aggregators, base, platforms, venues
 from .http import Http
 from .models import Event, Source
 from .geo import enrich_neighborhoods, in_metro
-from .normalize import TZ, classify_categories, classify_price, clean_address, clean_title, merge_duplicates, now
+from .normalize import TZ, absorb_into_ongoing, classify_categories, classify_price, clean_address, clean_title, merge_duplicates, now
 from .sources import CITIES
 
 ADAPTERS = {
@@ -131,11 +131,18 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             if ONLINE.search(ev.venue or "") or ONLINE.search(ev.title):
                 ctx.stats["online"] = ctx.stats.get("online", 0) + 1
                 continue
+            ev.venue = re.sub(r"^hosted by\s+", "", ev.venue or "", flags=re.I).strip()
+            if re.match(r"^\d+\s+\S+.*\b(st|street|ave|avenue|blvd|rd|road|dr|drive|pkwy|way|pl|ct|ln)\b", ev.venue, re.I):
+                ev.address, ev.venue = ev.address or ev.venue, ""    # a street address isn't a venue name
             if not ev.venue:
                 ev.venue = src.default_venue
             if not ev.url:
                 ev.url = src.homepage   # always give people somewhere to click
             ev.address = clean_address(ev.address or src.default_address)
+            # "00:00" with no real end time is a placeholder for "time not given"
+            if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
+                    (ev.end is None or (ev.end.hour, ev.end.minute) in ((0, 0), (23, 59))):
+                ev.all_day = True
             classify_price(ev, src)
             classify_categories(ev, src)
             ev.compute_id()
@@ -192,7 +199,8 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
         else:
             out_of_area[ev.source] = out_of_area.get(ev.source, 0) + 1
     kind = {s.key: s.kind for s in sources}
-    merged = merge_duplicates(kept_events, {k: PRIORITY.get(v, 1) for k, v in kind.items()})
+    prio = {k: PRIORITY.get(v, 1) for k, v in kind.items()}
+    merged = absorb_into_ongoing(merge_duplicates(kept_events, prio), prio)
     enrich_neighborhoods(merged)
     kept_by_source: dict[str, list[Event]] = {}
     for ev in merged:

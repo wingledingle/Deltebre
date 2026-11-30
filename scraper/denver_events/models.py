@@ -42,7 +42,12 @@ class Event:
     ongoing_hint: bool = False
 
     def compute_id(self) -> str:
-        basis = f"{self.source}|{self.source_id or self.url}|{self.title}|{self.start.isoformat()}"
+        # Stable across re-scrapes: prefer the source's own id; otherwise URL + date (not title or time,
+        # which organizers edit), so shared links and saved events keep working.
+        if self.source_id:
+            basis = f"{self.source}|{self.source_id}"
+        else:
+            basis = f"{self.source}|{self.url or self.title}|{self.start.date().isoformat()}"
         self.id = hashlib.sha1(basis.encode()).hexdigest()[:16]
         return self.id
 

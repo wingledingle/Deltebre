@@ -232,3 +232,19 @@ def test_more_junk():
     for t in ("Spring 2027 Tuition Payment Deadline", "Fall 2026 Grades Available Online in Student Hub",
               "true. boutique 20% off everything", "New Birthday Brunch Deal at Tamayo", "Dazzle Membership"):
         assert JUNK.search(t), t
+
+
+def test_one_day_copy_folds_into_ongoing():
+    from denver_events.normalize import absorb_into_ongoing
+    run = ev(source="visitdenver", title="Zoo Lights", venue="Denver Zoo", start=datetime(2026, 11, 20, tzinfo=TZ),
+             end=datetime(2027, 1, 3, tzinfo=TZ))
+    copy = ev(source="allevents", title="Zoo Lights 2026", venue="Denver Zoo", all_day=True)
+    other = ev(source="allevents", title="Holiday Market", venue="Denver Zoo")
+    out = absorb_into_ongoing([run, copy, other], {})
+    assert len(out) == 2 and run.also_on[0]["source"] == "allevents"
+
+
+def test_ids_stable_across_title_and_time_edits():
+    a = ev(source_id="123"); a.compute_id()
+    b = ev(source_id="123", title="Thing (Updated!)", start=datetime(2026, 12, 5, 20, 0, tzinfo=TZ)); b.compute_id()
+    assert a.id == b.id
