@@ -212,19 +212,19 @@ def classify_price(ev: Event, src: Source) -> None:
 # --------------------------------------------------------------------------- categories
 
 CATEGORIES: list[tuple[str, str]] = [
-    ("Music", r"\b(concert|live music|band|dj\b|djs|symphony|orchestra|jazz|blues|bluegrass|hip[- ]hop|rap\b|rock\b|punk|"
+    ("Music", r"\b(concert|live music|band\b|dj\b|djs|symphony|orchestra|jazz|blues|bluegrass|hip[- ]hop|rap\b|rock\b|punk|"
               r"metal|edm|techno|house music|singer|songwriter|acoustic|choir|chorale|tour\b|album|open mic|karaoke|"
               r"music|quartet|ensemble|opera|recital|rave|bass\b|dubstep|funk|soul|reggae|country|folk|indie)"),
     ("Comedy", r"\b(comedy|comedian|stand[- ]up|improv|roast|funny|laugh|sketch)"),
-    ("Theatre & Dance", r"\b(theatre|theater|musical|play\b|broadway|ballet|dance|nutcracker|drag|burlesque|cabaret|"
-                        r"circus|performance|vaudeville|stage)"),
+    ("Theatre & Dance", r"\b(theatre|theater|musical\b|broadway|ballet|dance\b|dancers|nutcracker|drag (show|brunch|queen|bingo)|"
+                        r"burlesque|cabaret|circus|vaudeville|a christmas carol|shakespeare|opera\b)"),
     ("Arts & Exhibits", r"\b(art\b|arts\b|artist|exhibit|exhibition|gallery|museum|painting|sculpture|photography|"
                         r"craft|maker|workshop|pottery|ceramic|first friday|art walk|mural|design)"),
     ("Film", r"\b(film|movie|cinema|screening|documentary|sie filmcenter)"),
     ("Food & Drink", r"\b(food|drink|beer|brew|wine|cocktail|tasting|dinner|brunch|happy hour|chef|cooking|"
                      r"culinary|taco|pizza|coffee|whiskey|spirits|cider|taproom|brewery|supper|feast)"),
-    ("Sports", r"\b(nuggets|avalanche|broncos|rockies|rapids|mammoth|pioneers|game\b|vs\.?|match\b|tournament|"
-               r"race\b|marathon|5k|10k|hockey|basketball|football|baseball|soccer|wrestling|boxing|ufc|rodeo)"),
+    ("Sports", r"\b(nuggets|avalanche|broncos|rockies|rapids|mammoth|pioneers|watch party|tournament|"
+               r"marathon|5k|10k|hockey|basketball|football|baseball|soccer|wrestling|boxing|ufc|rodeo|stock show)"),
     ("Outdoors & Fitness", r"\b(hike|hiking|run club|yoga|fitness|bike|cycling|climb|walk\b|walking tour|outdoor|"
                            r"trail|garden|nature|bird|ski|snowshoe|park\b|workout|pilates)"),
     ("Family & Kids", r"\b(kids|children|family|families|storytime|story time|toddler|baby|teen|youth|santa|"
@@ -283,54 +283,167 @@ def classify_categories(ev: Event, src: Source) -> None:
 
 # --------------------------------------------------------------------------- dedup
 
-_STOP = re.compile(r"\b(the|a|an|and|with|w|feat|ft|featuring|presents|live|at|in|tickets|denver|co)\b")
+_STOP = re.compile(r"\b(the|a|an|and|with|w|feat|ft|featuring|presents?|presented|by|live|at|in|tickets?|denver|co|"
+                   r"colorado|show|concert|event|tour|night|edition|annual|\d{4})\b")
+_GENERIC_VENUE = re.compile(r"\b(the|denver|co|colorado|downtown|theatre|theater|hall|room|bar|cafe|lounge|"
+                            r"center|centre|venue|location|tba|tbd|online)\b")
+
+
+def norm_title(title: str) -> str:
+    t = title.lower().replace("&", " and ")
+    t = re.sub(r"\(.*?\)|\[.*?\]", " ", t)
+    t = re.sub(r"\b(v|vs|versus)\b\.?", " vs ", t)
+    t = re.sub(r"\s+(?:w/|with|feat\.?|ft\.?|\+|featuring|–|—|\|)\s+.*$", " ", t)
+    t = re.sub(r"\s+-\s+(?!.*\bvs\b).*$", " ", t)        # "Artist - Tour Name" -> "Artist"
+    t = re.sub(r"\btickets?\b", " ", t)
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", t)).strip()
+
+
+def _full_norm(title: str) -> str:
+    t = re.sub(r"\b(v|vs|versus)\b\.?", " vs ", title.lower().replace("&", " and "))
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", t)).strip()
 
 
 def dedupe_key(ev: Event) -> str:
-    t = ev.title.lower()
-    t = re.sub(r"\(.*?\)|\[.*?\]", " ", t)
-    t = re.split(r"\s+(?:w/|with|feat\.?|ft\.?|\+|featuring|-|–|:|\|)\s+", t)[0]
-    t = _STOP.sub(" ", t)
+    t = _STOP.sub(" ", norm_title(ev.title))
     t = re.sub(r"[^a-z0-9]", "", t)[:28]
     return f"{t}|{ev.start.date().isoformat()}"
 
 
+def _venue_tokens(v: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", _GENERIC_VENUE.sub(" ", (v or "").lower())) if len(w) > 2}
+
+
+def venues_compatible(a: Event, b: Event) -> bool:
+    ta, tb = _venue_tokens(a.venue), _venue_tokens(b.venue)
+    if not ta or not tb:
+        return True
+    if ta & tb:
+        return True
+    if a.lat and b.lat and a.lng and b.lng:   # same spot, different names
+        return abs(a.lat - b.lat) < 0.002 and abs(a.lng - b.lng) < 0.002
+    return False
+
+
+def times_compatible(a: Event, b: Event) -> bool:
+    if a.all_day or b.all_day:
+        return True
+    return abs((a.start - b.start).total_seconds()) <= 45 * 60
+
+
+def title_similar(a: Event, b: Event) -> bool:
+    from difflib import SequenceMatcher
+    ta, tb = norm_title(a.title), norm_title(b.title)
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    short, long_ = sorted((ta, tb), key=len)
+    if len(short) >= 8 and long_.startswith(short):
+        return True
+    wa, wb = set(ta.split()), set(tb.split())
+    if wa and wb and len(wa & wb) / min(len(wa), len(wb)) >= 0.85 and min(len(wa), len(wb)) >= 2:
+        return True
+    if SequenceMatcher(None, ta, tb).ratio() >= 0.82:
+        return True
+    # "The Nutcracker" vs "Colorado Ballet - The Nutcracker": every significant word of one title in the other
+    fa = set(_STOP.sub(" ", _full_norm(a.title)).split())
+    fb = set(_STOP.sub(" ", _full_norm(b.title)).split())
+    small, big = sorted((fa, fb), key=len)
+    return bool(small) and small <= big and sum(len(w) for w in small) >= 6
+
+
+def is_duplicate(a: Event, b: Event) -> bool:
+    if a.source == b.source and a.source_id and b.source_id and a.source_id != b.source_id:
+        return False   # one source listing two distinct occurrences
+    if not venues_compatible(a, b):
+        return False   # e.g. two different "Trivia Night"s on the same day
+    if dedupe_key(a) == dedupe_key(b):
+        return times_compatible(a, b) or a.ongoing_hint or b.ongoing_hint
+    return times_compatible(a, b) and title_similar(a, b) and (
+        bool(_venue_tokens(a.venue) & _venue_tokens(b.venue)) or not (a.venue and b.venue))
+
+
 def completeness(ev: Event) -> int:
     return sum(bool(x) for x in (ev.description, ev.image, ev.venue, ev.address, ev.price_type != "unknown",
-                                 ev.price_min is not None, ev.ticket_url, ev.lat, ev.neighborhood)) \
-        + (2 if ev.source_id else 0)
+                                 ev.price_min is not None, ev.ticket_url, ev.lat, ev.neighborhood,
+                                 not ev.all_day)) + (2 if ev.source_id else 0)
+
+
+def _absorb(best: Event, other: Event) -> None:
+    for f in ("description", "image", "address", "neighborhood", "ticket_url", "venue", "age_restriction"):
+        if not getattr(best, f) and getattr(other, f):
+            setattr(best, f, getattr(other, f))
+    if len(other.description) > len(best.description) * 2 and len(other.description) > 80:
+        best.description = other.description
+    if best.lat is None and other.lat is not None:
+        best.lat, best.lng = other.lat, other.lng
+    if best.all_day and not other.all_day and best.start.date() == other.start.date():
+        best.start, best.all_day = other.start, False
+        best.end = best.end if best.end and best.end > other.start else other.end
+    # price: explicit evidence beats inference, inference beats unknown
+    rank = lambda e: 0 if e.price_type == "unknown" else (1 if e.price_inferred else 2)  # noqa: E731
+    if rank(other) > rank(best) or (rank(other) == rank(best) and best.price_min is None and other.price_min is not None
+                                    and other.price_type == best.price_type):
+        best.price_type, best.is_free, best.price_inferred = other.price_type, other.is_free, other.price_inferred
+        best.price_min, best.price_max, best.price_text = other.price_min, other.price_max, other.price_text
+    if best.end is None and other.end is not None and other.end > best.start:
+        best.end = other.end
+    for c in other.categories:
+        if c not in best.categories and len(best.categories) < 4 and c != "Other":
+            best.categories.append(c)
 
 
 def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[Event]:
-    groups: dict[str, list[Event]] = {}
+    """Cluster same-day listings that describe the same event, keep the most authoritative record,
+    fill its gaps from the others and remember every source in also_on."""
+    by_day: dict[str, list[Event]] = {}
     for ev in events:
-        groups.setdefault(dedupe_key(ev), []).append(ev)
-    out = []
-    for group in groups.values():
-        # venue-specific sources beat aggregators; then richest record wins
-        group.sort(key=lambda e: (priority.get(e.source, 0), completeness(e)), reverse=True)
-        best = group[0]
-        seen = {best.source}
-        for other in group[1:]:
-            for f in ("description", "image", "address", "neighborhood", "ticket_url", "venue", "age_restriction"):
-                if not getattr(best, f) and getattr(other, f):
-                    setattr(best, f, getattr(other, f))
-            if best.lat is None and other.lat is not None:
-                best.lat, best.lng = other.lat, other.lng
-            if (best.price_type == "unknown" or best.price_inferred) and other.price_type != "unknown" \
-                    and not other.price_inferred:
-                best.price_type, best.is_free, best.price_inferred = other.price_type, other.is_free, False
-                best.price_min, best.price_max = other.price_min, other.price_max
-                best.price_text = other.price_text
-            if best.end is None and other.end is not None:
-                best.end = other.end
-            for c in other.categories:
-                if c not in best.categories and len(best.categories) < 4 and c != "Other":
-                    best.categories.append(c)
-            if other.source not in seen:
-                seen.add(other.source)
-                best.also_on.append({"source": other.source, "url": other.url})
-        if "Other" in best.categories and len(best.categories) > 1:
-            best.categories.remove("Other")
-        out.append(best)
+        ev.ongoing_hint = bool(ev.end and ev.end - ev.start > timedelta(days=1))
+        by_day.setdefault(ev.start.date().isoformat(), []).append(ev)
+    out: list[Event] = []
+    for day_events in by_day.values():
+        # cheap candidate blocking: exact key, or shared first significant title word
+        n = len(day_events)
+        parent = list(range(n))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        blocks: dict[str, list[int]] = {}
+        for i, ev in enumerate(day_events):
+            words = [w for w in _STOP.sub(" ", norm_title(ev.title)).split() if len(w) > 2]
+            for w in words[:2]:
+                blocks.setdefault("w:" + w, []).append(i)
+            blocks.setdefault("k:" + dedupe_key(ev), []).append(i)
+            vt = sorted(_venue_tokens(ev.venue))
+            if vt:   # same venue, same day: always compare
+                blocks.setdefault("v:" + " ".join(vt[:3]), []).append(i)
+        for idxs in blocks.values():
+            if len(idxs) > 60:
+                continue  # too generic a word to be useful
+            for x in range(len(idxs)):
+                for y in range(x + 1, len(idxs)):
+                    a, b = idxs[x], idxs[y]
+                    if find(a) != find(b) and is_duplicate(day_events[a], day_events[b]):
+                        parent[find(a)] = find(b)
+        clusters: dict[int, list[Event]] = {}
+        for i, ev in enumerate(day_events):
+            clusters.setdefault(find(i), []).append(ev)
+        for group in clusters.values():
+            group.sort(key=lambda e: (priority.get(e.source, 0), completeness(e)), reverse=True)
+            best = group[0]
+            seen = {best.source}
+            for other in group[1:]:
+                _absorb(best, other)
+                if other.source not in seen:
+                    seen.add(other.source)
+                    best.also_on.append({"source": other.source, "url": other.url})
+            if "Other" in best.categories and len(best.categories) > 1:
+                best.categories.remove("Other")
+            best.price_type = "free" if best.is_free is True else "paid" if best.is_free is False else "unknown"
+            out.append(best)
     return out

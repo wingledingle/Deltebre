@@ -5,11 +5,17 @@ import type { EventItem } from "../api";
 import { catMeta } from "../lib/categories";
 import { fmtEventTime, fmtRange, priceLabel } from "../lib/format";
 
+export function eventHref(id: string) {
+  const p = new URLSearchParams(location.search);
+  p.set("event", id);
+  return `${location.pathname}?${p}`;
+}
+
 export function PriceBadge({ e, className }: { e: EventItem; className?: string }) {
   const label = priceLabel(e);
   return (
     <span
-      title={e.price_inferred ? "Inferred from the venue's ticketing — check the listing for details" : undefined}
+      title={e.price_inferred ? "Inferred — the source doesn't state a price" : undefined}
       className={clsx(
         "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold tracking-wide shadow-sm",
         e.price_type === "free" && "bg-emerald-500 text-white",
@@ -19,6 +25,7 @@ export function PriceBadge({ e, className }: { e: EventItem; className?: string 
       )}
     >
       {label.toUpperCase() === "FREE" ? "FREE" : label}
+      {e.price_inferred && <span aria-hidden className="ml-0.5 opacity-60">*</span>}
     </span>
   );
 }
@@ -60,10 +67,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate }: Prop
   const meta = catMeta(e.categories[0]);
   const CatIcon = meta.icon;
   return (
-    <article
-      className="group card flex cursor-pointer flex-col overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lift"
-      onClick={() => onOpen(e)}
-    >
+    <article className="group card relative flex flex-col overflow-hidden transition-all focus-within:ring-2 focus-within:ring-brand-500 hover:-translate-y-0.5 hover:shadow-lift">
       <div className="relative aspect-[16/9] overflow-hidden bg-stone-100 dark:bg-ink-800">
         <EventImage e={e} className="transition-transform duration-500 group-hover:scale-[1.04]" />
         <div className="absolute inset-x-0 top-0 flex items-start justify-between p-2.5">
@@ -74,7 +78,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate }: Prop
             aria-pressed={saved}
             onClick={(ev) => { ev.stopPropagation(); onSave(e); }}
             className={clsx(
-              "grid h-8 w-8 place-items-center rounded-full backdrop-blur transition",
+              "relative z-10 grid h-8 w-8 place-items-center rounded-full backdrop-blur transition",
               saved ? "bg-brand-500 text-white" : "bg-black/35 text-white opacity-90 hover:bg-black/55",
             )}
           >
@@ -91,7 +95,17 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate }: Prop
           )}
         </div>
         <h3 className="line-clamp-2 font-display text-[17px] font-bold leading-snug text-stone-900 dark:text-white">
-          {e.title}
+          <a
+            href={eventHref(e.id)}
+            onClick={(ev) => {
+              if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+              ev.preventDefault();
+              onOpen(e);
+            }}
+            className="outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            {e.title}
+          </a>
         </h3>
         <div className="mt-auto space-y-1 pt-1 text-sm text-stone-600 dark:text-stone-400">
           <p className="flex items-center gap-1.5">

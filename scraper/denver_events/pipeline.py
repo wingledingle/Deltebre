@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from .adapters import aggregators, base, platforms, venues
 from .http import Http
 from .models import Event, Source
+from .geo import enrich_neighborhoods, in_metro
 from .normalize import TZ, classify_categories, classify_price, clean_address, clean_title, merge_duplicates, now
 from .sources import CITIES
 
@@ -62,6 +63,50 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 
+# Listings that are not events people can attend.
+JUNK = re.compile(
+    r"\b(gift cards?|for rent|for lease|space available|book your (holiday )?party|private (event|party)|"
+    r"punch card|cyber monday|black friday sale|sale ends|last day to \w+|self-register|waitlist|"
+    r"full-semester classes|census date|"
+    r"(add|drop) deadline|tuition (due|deadline)|registration (opens|closes|deadline)|financial aid deadline|"
+    r"faculty (and|&) staff|staff only|employees only|closed for (the )?holiday|office closed|campus closed|"
+    r"no classes|classes (begin|end|resume)|grades due|holiday hours|management holiday party)\b", re.I)
+
+
+def is_ongoing(ev: Event) -> bool:
+    span = (ev.end - ev.start) if ev.end else timedelta(0)
+    return span > timedelta(days=1) or "recurring" in ev.tags or "run" in ev.tags
+
+
+def _row_to_event(r: sqlite3.Row) -> Event:
+    from .normalize import parse_dt
+    ev = Event(source=r["source"], title=r["title"], start=parse_dt(r["start"]), url=r["url"],
+               end=parse_dt(r["end"]), all_day=bool(r["all_day"]), description=r["description"], image=r["image"],
+               venue=r["venue"], address=r["address"], neighborhood=r["neighborhood"], lat=r["lat"], lng=r["lng"],
+               price_min=r["price_min"], price_max=r["price_max"], price_text=r["price_text"],
+               is_free=True if r["price_type"] == "free" else False if r["price_type"] == "paid" else None,
+               ticket_url=r["ticket_url"], categories=json.loads(r["categories"]), tags=json.loads(r["tags"]),
+               source_id=r["source_id"], age_restriction=r["age_restriction"], price_inferred=bool(r["price_inferred"]))
+    ev.id, ev.price_type = r["id"], r["price_type"]
+    return ev
+
+
+def _previous_events(db_path: str, source: str, today: str) -> list[Event]:
+    """Rows from the last good run for a source, so one bad run doesn't wipe it from the calendar."""
+    if not os.path.exists(db_path):
+        return []
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    try:
+        rows = con.execute("SELECT * FROM events WHERE source = ? AND COALESCE(substr(end,1,10), day) >= ?",
+                           (source, today)).fetchall()
+        return [_row_to_event(r) for r in rows]
+    except sqlite3.Error:
+        return []
+    finally:
+        con.close()
+
+
 def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
     ctx = base.Ctx(http=http, start=start, end=end)
     t0 = time.time()
@@ -73,7 +118,8 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             ev.title = clean_title(ev.title)
             if not ev.title or (excl and excl.search(ev.title)):
                 continue
-            if re.search(r"\b(cancel+ed|postponed)\b", ev.title, re.I):
+            if re.search(r"\b(cancel+ed|postponed)\b", ev.title, re.I) or JUNK.search(ev.title):
+                ctx.stats["junk"] = ctx.stats.get("junk", 0) + 1
                 continue
             if not base.within(ctx, ev):
                 continue
@@ -113,9 +159,31 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
                 print(f"  [{flag}] {s.key:16} {len(r['events']):5d} events  {r['duration']:6.1f}s  {r['error'][:90]}",
                       flush=True)
 
+    # A source that errored (or unexpectedly returned nothing) keeps its previous rows, marked stale.
+    today = start.date().isoformat()
+    for r in results:
+        s = r["source"]
+        r["stale"] = False
+        if r["error"] or (not r["events"] and not s.seasonal):
+            prev = _previous_events(db_path, s.key, today)
+            if prev:
+                r["events"], r["stale"] = prev, True
+                for ev in prev:
+                    ev.also_on = []
+
     all_events = [ev for r in results for ev in r["events"]]
+    raw_total = len(all_events)
+    enrich_neighborhoods(all_events)            # learn venue coordinates first, then judge location
+    out_of_area: dict[str, int] = {}
+    kept_events = []
+    for ev in all_events:
+        if in_metro(ev):
+            kept_events.append(ev)
+        else:
+            out_of_area[ev.source] = out_of_area.get(ev.source, 0) + 1
     kind = {s.key: s.kind for s in sources}
-    merged = merge_duplicates(all_events, {k: PRIORITY.get(v, 1) for k, v in kind.items()})
+    merged = merge_duplicates(kept_events, {k: PRIORITY.get(v, 1) for k, v in kind.items()})
+    enrich_neighborhoods(merged)
     kept_by_source: dict[str, list[Event]] = {}
     for ev in merged:
         kept_by_source.setdefault(ev.source, []).append(ev)
@@ -132,8 +200,7 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
         con.execute("DELETE FROM events")
     rows = []
     for ev in merged:
-        span = (ev.end - ev.start) if ev.end else timedelta(0)
-        ongoing = span > timedelta(days=1) or "recurring" in ev.tags or "run" in ev.tags
+        ongoing = is_ongoing(ev)
         rows.append((ev.id, ev.source, ev.source_id, ev.title, ev.start.isoformat(),
                      ev.end.isoformat() if ev.end else None, ev.start.date().isoformat(), int(ev.all_day), ev.url,
                      ev.description, ev.image, ev.venue, ev.address, ev.neighborhood, ev.lat, ev.lng, ev.price_min,
@@ -142,23 +209,38 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
                      int(ongoing), run_id))
     con.executemany(f"INSERT OR REPLACE INTO events VALUES ({','.join('?' * 28)})", rows)
     ok = 0
+    failed = []
     for r in results:
         s = r["source"]
         kept = kept_by_source.get(s.key, [])
-        if not r["error"] and (r["events"] or s.seasonal):
+        if r["stale"]:
+            status = "stale"
+        elif r["error"]:
+            status = "error"
+        elif r["events"]:
+            status = "ok"
+        else:
+            status = "seasonal" if s.seasonal else "empty"
+        if status == "ok":
             ok += 1
-        status = "error" if r["error"] else ("ok" if r["events"] else ("seasonal" if s.seasonal else "empty"))
+        elif status != "seasonal":
+            failed.append(s.key)
+        warn = r["warnings"] + ([f"{out_of_area[s.key]} listings outside the Denver metro dropped"]
+                                if out_of_area.get(s.key) else []) + \
+            ([f"{r['stats']['junk']} non-event listings filtered"] if r["stats"].get("junk") else [])
         con.execute("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             s.key, s.name, s.homepage, s.platform, s.kind, int(s.seasonal), status, len(r["events"]), len(kept),
             sum(e.price_type == "free" for e in r["events"]), sum(e.price_type == "paid" for e in r["events"]),
             sum(e.price_type == "unknown" for e in r["events"]), r["duration"], r["error"],
-            json.dumps(r["warnings"]), now().isoformat()))
+            json.dumps(warn), now().isoformat()))
     con.execute("UPDATE runs SET finished=?, raw_total=?, deduped_total=?, sources_ok=?, sources_total=?, "
-                "http_requests=? WHERE id=?", (now().isoformat(), len(all_events), len(merged), ok, len(sources),
+                "http_requests=? WHERE id=?", (now().isoformat(), raw_total, len(merged), ok, len(sources),
                                                http.requests_made, run_id))
     con.commit()
     con.close()
-    summary = {"raw": len(all_events), "deduped": len(merged), "sources_ok": ok, "sources_total": len(sources),
+    summary = {"raw": raw_total, "out_of_area": sum(out_of_area.values()), "deduped": len(merged),
+               "sources_live": ok, "sources_seasonal": sum(r["source"].seasonal and not r["events"] for r in results),
+               "sources_failed": failed, "sources_total": len(sources),
                "requests": http.requests_made, "seconds": round((now() - started).total_seconds(), 1)}
     if verbose:
         print(f"\n{summary}")

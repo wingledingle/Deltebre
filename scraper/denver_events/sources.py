@@ -8,11 +8,11 @@ S = Source
 DENVER: list[Source] = [
     # ------------------------------------------------------------------ city-wide aggregators
     S("do303", "Do303", "https://do303.com", "do303", "SvelteKit data API", "aggregator",
-      config={"max_days": 30, "exclude_areas": ["Mountain Towns"]}),
+      config={"max_days": 60}),
     S("eventbrite", "Eventbrite", "https://www.eventbrite.com/d/co--denver/", "eventbrite",
-      "Server-rendered search data", "aggregator", config={"max_pages": 49}),
+      "Server-rendered search data", "aggregator", config={"max_pages_per_week": 20}),
     S("meetup", "Meetup", "https://www.meetup.com/find/?location=us--co--denver", "meetup",
-      "Next.js Apollo state", "aggregator", config={"max_days": 21, "deep_days": 7}),
+      "Next.js Apollo state", "aggregator", config={"max_days": 45, "deep_days": 10}),
     S("visitdenver", "Visit Denver", "https://visitdenver.com", "jsonld_pages", "schema.org JSON-LD",
       "aggregator", config={"pages": [
           {"path": "/events/"}, {"path": "/events/free-events/", "free": True},
@@ -31,22 +31,22 @@ DENVER: list[Source] = [
           {"path": "/events/annual-events/"},
       ]}),
     S("allevents", "AllEvents", "https://allevents.in/denver", "jsonld_pages", "schema.org JSON-LD", "aggregator",
-      config={"pages": [{"path": "https://allevents.in/denver/all"}] +
+      config={"detail_times": True, "pages": [{"path": "https://allevents.in/denver/all"}] +
               [{"path": f"https://allevents.in/denver/all?page={p}"} for p in range(2, 9)] +
               [{"path": "https://allevents.in/denver/free", "free": True}] +
               [{"path": f"https://allevents.in/denver/{c}"} for c in
                ("music", "nightlife", "arts", "food-drinks", "comedy", "sports", "kids", "workshops",
                 "festivals", "business", "health-wellness", "theatre")]}),
     S("westword", "Westword", "https://www.westword.com/eventsearch/", "westword", "HTML (per-day listings)",
-      "aggregator", config={"max_days": 30}),
+      "aggregator", config={"max_days": 60}),
 
     # ------------------------------------------------------------------ libraries & universities
     S("dpl", "Denver Public Library", "https://denverlibrary.libcal.com/calendar", "libcal", "LibCal JSON",
-      "library", config={"base": "https://denverlibrary.libcal.com", "max_days": 30,
+      "library", config={"base": "https://denverlibrary.libcal.com", "max_days": 60,
                          "venue_prefix": "Denver Public Library – "},
       default_free=True, default_categories=["Learning & Talks"], default_address="Denver, CO"),
     S("auraria_library", "Auraria Library", "https://auraria.libcal.com/calendar", "libcal", "LibCal JSON",
-      "library", config={"base": "https://auraria.libcal.com", "max_days": 30, "venue_prefix": "Auraria Library – "},
+      "library", config={"base": "https://auraria.libcal.com", "max_days": 60, "venue_prefix": "Auraria Library – "},
       default_free=True, default_venue="Auraria Library", default_address="1100 Lawrence St, Denver, CO 80204",
       default_categories=["Learning & Talks"]),
     S("msudenver", "MSU Denver", "https://www.msudenver.edu/events/", "jsonld", "schema.org JSON-LD", "university",
@@ -99,7 +99,7 @@ DENVER: list[Source] = [
       "HTML list", default_categories=["Arts & Exhibits"], default_address="1250 Bannock St, Denver, CO 80204"),
     S("botanicgardens", "Denver Botanic Gardens", "https://www.botanicgardens.org/events/public-events", "jsonld",
       "schema.org JSON-LD", config={"urls": ["https://www.botanicgardens.org/events/public-events",
-                                             "https://www.botanicgardens.org/events"]},
+                                             "https://www.botanicgardens.org/events"], "naive_utc": True},
       default_categories=["Outdoors & Fitness"], default_venue="Denver Botanic Gardens",
       default_address="1007 York St, Denver, CO 80206"),
     S("fourmile", "Four Mile Historic Park", "https://www.fourmilepark.org", "tribe", "The Events Calendar REST API",

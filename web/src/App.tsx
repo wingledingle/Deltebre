@@ -10,15 +10,28 @@ import { SourcesPage } from "./components/SourcesPage";
 import { addDaysIso, denverToday, fmtLongDay, relDayLabel, timeBucket } from "./lib/format";
 import { useAsync, useDebounced, useFavorites, useTheme, useUrlState } from "./lib/hooks";
 
-const TODAY = denverToday();
+const TODAY = denverToday();   // initial value only; see useToday() for the live one
 const DEFAULTS = {
-  view: "events", from: TODAY, to: TODAY, price: "all", category: [] as string[], source: [] as string[], q: "",
+  view: "events", from: "", to: "", price: "all", category: [] as string[], source: [] as string[], q: "",
   neighborhood: "", time_of_day: "", sort: "time", event: "",
 };
 const PAGE = 48;
 const BUCKETS = ["All day", "Morning", "Afternoon", "Evening", "Late night"] as const;
 
+/** Denver's current date, re-checked every minute so a tab left open past midnight rolls over. */
+function useToday() {
+  const [today, setToday] = useState(TODAY);
+  useEffect(() => {
+    const tick = () => setToday(denverToday());
+    const t = setInterval(tick, 60_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+  }, []);
+  return today;
+}
+
 export default function App() {
+  const TODAY = useToday();
   const [state, setState] = useUrlState(DEFAULTS);
   const [dark, setDark] = useTheme();
   const { favs, toggle, has } = useFavorites();
@@ -26,6 +39,7 @@ export default function App() {
   const [search, setSearch] = useState(state.q);
   const [shown, setShown] = useState(PAGE);
   const [selected, setSelected] = useState<EventItem | null>(null);
+  const [showAllOngoing, setShowAllOngoing] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const q = useDebounced(search, 300);
 
@@ -43,14 +57,16 @@ export default function App() {
     return () => removeEventListener("keydown", h);
   }, []);
 
+  const from = state.from && state.from >= TODAY ? state.from : TODAY;
+  const to = state.to && state.to >= from ? state.to : from;
   const query: Query = {
-    from: state.from, to: state.to < state.from ? state.from : state.to, price: state.price as Query["price"],
+    from, to, price: state.price as Query["price"],
     category: state.category, source: state.source, q: state.q, neighborhood: state.neighborhood,
     time_of_day: state.time_of_day, sort: state.sort,
   };
   const key = JSON.stringify(query);
   const events = useAsync((s) => api.events(query, s), [key]);
-  const countsKey = JSON.stringify([query.price, query.category, query.source, query.q]);
+  const countsKey = JSON.stringify([query.price, query.category, query.source, query.q, query.neighborhood, query.time_of_day, TODAY]);
   const days = useAsync((s) => api.days(query, TODAY, addDaysIso(TODAY, 75), s), [countsKey]);
   const counts = useMemo(() => Object.fromEntries((days.data?.days || []).map((d) => [d.day, d])) as Record<string, DayCount>, [days.data]);
 
@@ -63,12 +79,24 @@ export default function App() {
     else fetch(`/api/events/${state.event}`).then((r) => (r.ok ? r.json() : null)).then((e) => e && setSelected(e));
   }, [state.event, events.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const open = useCallback((e: EventItem) => { setSelected(e); setState({ event: e.id }); }, [setState]);
-  const close = useCallback(() => { setSelected(null); setState({ event: "" }); }, [setState]);
+  // Opening pushes a history entry; closing pops it, so Back closes the drawer instead of reopening it.
+  const pushedRef = useRef(false);
+  const open = useCallback((e: EventItem) => {
+    setSelected(e);
+    pushedRef.current = true;
+    setState({ event: e.id });
+  }, [setState]);
+  const close = useCallback(() => {
+    setSelected(null);
+    if (pushedRef.current) { pushedRef.current = false; history.back(); }
+    else setState({ event: "" }, true);
+  }, [setState]);
+  useEffect(() => { if (!state.event) pushedRef.current = false; }, [state.event]);
   const srcNames = useMemo(() => Object.fromEntries((facets?.sources || []).map((s) => [s.key, s.name])), [facets]);
   const sourceName = useCallback((k: string) => srcNames[k] || k, [srcNames]);
 
   const list = events.data?.events || [];
+  const datedTotal = events.data?.dated_total ?? 0;
   const ongoing = list.filter((e) => e.ongoing);
   const dated = list.filter((e) => !e.ongoing);
   const visible = dated.slice(0, shown);
@@ -88,17 +116,27 @@ export default function App() {
     return out;
   }, [visible, query.sort]);
 
-  const freeCount = dated.filter((e) => e.price_type === "free").length;
+  const freeCount = events.data?.free_total ?? 0;
   const headline = multiDay
     ? `${fmtLongDay(query.from).replace(/^\w+, /, "")} – ${fmtLongDay(query.to).replace(/^\w+, /, "")}`
     : `${relDayLabel(query.from, TODAY)}${query.from === TODAY || query.from === addDaysIso(TODAY, 1) ? ", " + fmtLongDay(query.from).replace(/^\w+, /, "") : ", " + fmtLongDay(query.from).replace(/^\w+, /, "")}`;
 
-  const savedList = Object.values(favs).sort((a, b) => a.start.localeCompare(b.start));
+  // refresh saved snapshots from the latest data when the Saved view opens
+  const [freshSaved, setFreshSaved] = useState<Record<string, EventItem>>({});
+  useEffect(() => {
+    if (state.view !== "saved") return;
+    const ids = Object.keys(favs);
+    if (ids.length) api.byIds(ids).then((r) => setFreshSaved(Object.fromEntries(r.events.map((e) => [e.id, e])))).catch(() => {});
+  }, [state.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const savedList = Object.values(favs).map((e) => freshSaved[e.id] || e).sort((a, b) => a.start.localeCompare(b.start));
   const upcomingSaved = savedList.filter((e) => (e.end || e.start).slice(0, 10) >= TODAY);
 
   return (
     <div className="min-h-screen">
       {/* ---------------------------------------------------------------- header */}
+      <a href="#results" className="sr-only z-50 rounded-lg bg-brand-500 px-4 py-2 font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-3">
+        Skip to events
+      </a>
       <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/85 backdrop-blur-xl dark:border-ink-800 dark:bg-ink-950/85">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
           <button onClick={() => setState({ view: "events" })} className="flex shrink-0 items-center gap-2" aria-label="Mile High Happenings home">
@@ -172,7 +210,7 @@ export default function App() {
           {/* -------------------------------------------------------------- hero */}
           <section className="pb-4 pt-6 sm:pt-8">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-600 dark:text-brand-400">
-              <Sparkles size={15} /> Denver, CO · {facets ? facets.sources.length : "40"} sources, refreshed daily
+              <Sparkles size={15} /> Denver, CO · {facets ? `${facets.sources_live} live sources` : "Dozens of sources"}, refreshed daily
             </p>
             <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-5xl">
               {headline}
@@ -180,9 +218,9 @@ export default function App() {
             <p className="mt-2 text-stone-600 dark:text-stone-400" aria-live="polite">
               {events.loading && !events.data ? "Finding everything happening…" : (
                 <>
-                  <b className="text-stone-900 dark:text-white">{dated.length.toLocaleString()}</b> events
+                  <b className="text-stone-900 dark:text-white">{datedTotal.toLocaleString()}</b> events
                   {query.price === "all" && <> · <b className="text-emerald-600 dark:text-emerald-400">{freeCount.toLocaleString()} free</b></>}
-                  {ongoing.length > 0 && <> · {ongoing.length} ongoing</>}
+                  {(events.data?.ongoing_total ?? 0) > 0 && <> · {events.data!.ongoing_total} ongoing</>}
                 </>
               )}
             </p>
@@ -207,13 +245,18 @@ export default function App() {
                 Ongoing & multi-day <span className="text-sm font-medium text-stone-400">{ongoing.length}</span>
               </h2>
               <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
-                {ongoing.map((e) => <EventRow key={e.id} e={e} onOpen={open} sourceName={sourceName} />)}
+                {(showAllOngoing ? ongoing : ongoing.slice(0, 10)).map((e) => <EventRow key={e.id} e={e} onOpen={open} sourceName={sourceName} />)}
+                {ongoing.length > 10 && (
+                  <button onClick={() => setShowAllOngoing((v) => !v)} className="btn-ghost w-40 shrink-0 self-stretch">
+                    {showAllOngoing ? "Show fewer" : `Show all ${ongoing.length}`}
+                  </button>
+                )}
               </div>
             </section>
           )}
 
           {/* ---------------------------------------------------------- results */}
-          <div className={clsx("transition-opacity", events.loading && events.data && "opacity-50")}>
+          <div id="results" tabIndex={-1} className={clsx("scroll-mt-24 outline-none transition-opacity", events.loading && events.data && "opacity-50")}>
             {events.loading && !events.data && (
               <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {Array.from({ length: 8 }, (_, i) => <EventCardSkeleton key={i} />)}
@@ -250,12 +293,17 @@ export default function App() {
                 ))}
               </section>
             ))}
+            {events.data?.truncated && dated.length <= shown && (
+              <p className="mt-8 text-center text-sm text-stone-500">
+                That's a lot of events — narrow the date range or add a filter to see the rest.
+              </p>
+            )}
             {dated.length > shown && (
               <div className="mt-10 flex flex-col items-center gap-2">
                 <button className="btn-ghost px-6" onClick={() => setShown((s) => s + PAGE * 2)}>
                   Show more events
                 </button>
-                <span className="text-xs text-stone-500">Showing {shown.toLocaleString()} of {dated.length.toLocaleString()}</span>
+                <span className="text-xs text-stone-500">Showing {shown.toLocaleString()} of {datedTotal.toLocaleString()}</span>
               </div>
             )}
           </div>

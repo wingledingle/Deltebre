@@ -4,13 +4,13 @@ from __future__ import annotations
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Iterator
 from urllib.parse import quote
 
 from ..models import Event, Source
 from ..normalize import TZ, clean_text, clean_title, combine, parse_dt, parse_month_day, parse_time
-from .base import Ctx, event_from_jsonld, iter_jsonld, soup
+from .base import Ctx, event_from_jsonld, iter_jsonld, soup, within
 
 
 # --------------------------------------------------------------------------- SvelteKit devalue decoding
@@ -125,12 +125,19 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
         addr = ", ".join(x for x in (sv.get("address"), sv.get("city"), (sv.get("state") or "").upper(), sv.get("zip")) if x)
         ticket = det.get("ticket") or {}
         info = clean_text(det.get("ticket_info") or "", 160) if det else ""
+        age = ""
+        if info and not re.search(r"\$|free|donation|cover", info, re.I):
+            age, info = (info if re.search(r"\b(\d\d\+|all ages|ages)\b", info, re.I) else ""), ""
         tix_url = det.get("buy_tickets") or ticket.get("url") or ""
-        # do303's free_event=False only means "not flagged free"; call it paid only with ticketing evidence
+        # do303's free_event=False only means "not flagged free". Call it paid only on real evidence:
+        # a $ amount, or a link to a known ticket seller (marked as inferred since no price is shown).
+        inferred = False
         if det.get("free_event"):
             is_free = True
-        elif tix_url or "$" in info:
+        elif "$" in info:
             is_free = False
+        elif TICKET_SELLERS.search(tix_url):
+            is_free, inferred = False, True
         else:
             is_free = None
         end = parse_dt(e.get("tz_adjusted_end_time"))
@@ -142,9 +149,16 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
             image=e.get("image_url") or "", venue=clean_title(v.get("title") or ""), address=addr,
             neighborhood=v.get("district_name") or "",
             lat=sv.get("latitude"), lng=sv.get("longitude"),
-            is_free=is_free, price_text=info, ticket_url=tix_url,
+            is_free=is_free, price_inferred=inferred, price_text=info, ticket_url=tix_url, age_restriction=age,
             categories=[e.get("category")] if e.get("category") else [], tags=list(e.get("genres") or []),
         )
+
+
+TICKET_SELLERS = re.compile(
+    r"(ticketweb|etix|axs\.com|ticketmaster|livenation|seetickets|dice\.fm|tixr|prekindle|holdmyticket|showclix|"
+    r"ticketspice|universe\.com|freshtix|venuepilot|eventbrite|ticketleap|brownpapertickets|ticketsauce|"
+    r"simpletix|thundertix|ovationtix|tix\.com|stubhub|seatgeek|vividseats|evvnt|humanitix|opendate|"
+    r"songkick|wl\.seetickets|etix\.com|ticketfly|tickets\.|/tickets?/)", re.I)
 
 
 # --------------------------------------------------------------------------- Eventbrite
@@ -159,12 +173,19 @@ def _eb_server_data(html: str) -> dict:
 def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
     city = src.config.get("slug", "co--denver")
     seen = set()
-    for facet, free in (("free--events", True), ("paid--events", False)):
-        for page in range(1, src.config.get("max_pages", 49) + 1):
+    weeks = []
+    d = ctx.start.date()
+    while d <= ctx.end.date():
+        weeks.append((d, min(d + timedelta(days=6), ctx.end.date())))
+        d += timedelta(days=7)
+    jobs = [(facet, free, w) for facet, free in (("free--events", True), ("paid--events", False)) for w in weeks]
+    for facet, free, (w0, w1) in jobs:
+        for page in range(1, src.config.get("max_pages_per_week", 12) + 1):
             try:
-                data = _eb_server_data(ctx.http.get(f"https://www.eventbrite.com/d/{city}/{facet}/?page={page}"))
+                data = _eb_server_data(ctx.http.get(
+                    f"https://www.eventbrite.com/d/{city}/{facet}/?start_date={w0}&end_date={w1}&page={page}"))
             except Exception as e:  # noqa: BLE001
-                ctx.warn(f"eventbrite {facet} p{page}: {e}")
+                ctx.warn(f"eventbrite {facet} {w0} p{page}: {e}")
                 break
             evs = (data.get("search_data") or {}).get("events") or {}
             results = evs.get("results") or []
@@ -211,8 +232,10 @@ def meetup(ctx: Ctx, src: Source) -> Iterator[Event]:
     queries = []
     for i in range(days + 1):
         d = (ctx.start + timedelta(days=i)).date()
-        s = quote(f"{d}T00:00:00-07:00")
-        e = quote(f"{d}T23:59:00-07:00")
+        off = datetime(d.year, d.month, d.day, 12, tzinfo=TZ).strftime("%z")
+        off = f"{off[:3]}:{off[3:]}"
+        s = quote(f"{d}T00:00:00{off}")
+        e = quote(f"{d}T23:59:00{off}")
         cats = MEETUP_CATEGORIES if i < src.config.get("deep_days", 7) else [""]
         for c in cats:
             queries.append(f"customStartDate={s}&customEndDate={e}" + (f"&categoryId={c}" if c else ""))
@@ -253,7 +276,9 @@ def meetup(ctx: Ctx, src: Source) -> Iterator[Event]:
                     image=photo.get("highResUrl") or photo.get("baseUrl") or "",
                     venue=clean_title(venue.get("name") or ""),
                     address=", ".join(x for x in (venue.get("address"), venue.get("city"), venue.get("state")) if x),
-                    is_free=(not amount) if fee is not None or amount is None else None,
+                    # Meetup lists a fee only when the organizer charges through Meetup; no fee is
+                    # strong-but-not-certain evidence of a free event, so flag it as inferred.
+                    is_free=not amount, price_inferred=not amount,
                     price_min=float(amount) if amount else None,
                     tags=[f"Hosted by {grp.get('name')}"] if grp.get("name") else [],
                 )
@@ -285,6 +310,28 @@ def jsonld_pages(ctx: Ctx, src: Source) -> Iterator[Event]:
                 ev.is_free = True
             if p.get("category") and p["category"] not in ev.categories:
                 ev.categories.append(p["category"])
+    if src.config.get("detail_times"):
+        todo = [ev for ev in seen.values() if ev.all_day and ev.url and within(ctx, ev)]
+
+        def enrich(ev):
+            try:
+                for o in iter_jsonld(ctx.http.get(ev.url, ttl=20 * 3600)):
+                    d = event_from_jsonld(o, src)
+                    if d and not d.all_day and d.start.date() == ev.start.date():
+                        ev.start, ev.end, ev.all_day = d.start, d.end, False
+                        ev.title = d.title or ev.title
+                        ev.venue, ev.address = ev.venue or d.venue, ev.address or d.address
+                        ev.lat, ev.lng = ev.lat or d.lat, ev.lng or d.lng
+                        if d.price_min is not None and ev.price_min is None:
+                            ev.price_min, ev.price_max = d.price_min, d.price_max
+                        ev.description = d.description if len(d.description) > len(ev.description) else ev.description
+                        break
+            except Exception as e:  # noqa: BLE001
+                ctx.warn(f"detail {ev.url}: {e}")
+
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(enrich, todo))
+        ctx.stats["detail_pages"] = len(todo)
     yield from seen.values()
 
 
@@ -319,6 +366,6 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                     source=src.key, source_id=f"{a['href']}#{d}", title=clean_title(a.get_text()),
                     start=combine(d, t), all_day=t is None, url=a["href"],
                     image=img["src"] if img else "", venue=loc.get_text(" ", strip=True) if loc else "",
-                    address=(addr.get_text(" ", strip=True).lstrip(", ") + ", Denver, CO") if addr else "",
+                    address=addr.get_text(" ", strip=True).lstrip(", ") if addr else "",
                     description=occ if recurring else "", tags=["recurring"] if recurring else [],
                 )

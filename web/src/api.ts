@@ -30,18 +30,22 @@ export interface EventItem {
   ongoing: boolean;
 }
 
-export interface EventsResponse { total: number; from: string; to: string; events: EventItem[] }
+export interface EventsResponse {
+  total: number; dated_total: number; ongoing_total: number; free_total: number; truncated: boolean;
+  from: string; to: string; events: EventItem[];
+}
 export interface DayCount { day: string; n: number; free: number; paid: number }
 export interface Facets {
   categories: { name: string; count: number }[];
   neighborhoods: { neighborhood: string; n: number }[];
   prices: Partial<Record<PriceType, number>>;
-  sources: { key: string; name: string; kind: string; kept_count: number }[];
+  sources: { key: string; name: string; kind: string; kept_count: number; status: string }[];
+  sources_live: number;
   range: { min: string; max: string };
 }
 export interface SourceRow {
   key: string; name: string; homepage: string; platform: string; kind: string; seasonal: number;
-  status: "ok" | "error" | "empty" | "seasonal"; raw_count: number; kept_count: number; free_count: number;
+  status: "ok" | "error" | "empty" | "seasonal" | "stale"; raw_count: number; kept_count: number; free_count: number;
   paid_count: number; unknown_count: number; duration_s: number; error: string; warnings: string[]; last_run: string;
 }
 export interface SourcesResponse {
@@ -74,7 +78,9 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 export const api = {
   events: (q: Query, signal?: AbortSignal) =>
     get<EventsResponse>(`/api/events?${qs({ ...q, price: q.price === "all" ? undefined : q.price })}`, signal),
-  days: (q: Pick<Query, "price" | "category" | "source" | "q">, from: string, to: string, signal?: AbortSignal) =>
+  byIds: (ids: string[]) => get<{ events: EventItem[] }>(`/api/events?${qs({ ids })}`),
+  days: (q: Pick<Query, "price" | "category" | "source" | "q" | "neighborhood" | "time_of_day">, from: string, to: string,
+    signal?: AbortSignal) =>
     get<{ days: DayCount[] }>(`/api/days?${qs({ ...q, from, to, price: q.price === "all" ? undefined : q.price })}`, signal),
   facets: () => get<Facets>("/api/facets"),
   sources: () => get<SourcesResponse>("/api/sources"),

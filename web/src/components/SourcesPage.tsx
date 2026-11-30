@@ -16,6 +16,7 @@ function Status({ s }: { s: SourceRow }) {
     seasonal: { icon: Snowflake, cls: "text-sky-600 bg-sky-50 dark:bg-sky-500/10 dark:text-sky-400", label: "Off-season" },
     empty: { icon: CircleDashed, cls: "text-amber-600 bg-amber-50 dark:bg-amber-500/10 dark:text-amber-400", label: "No events" },
     error: { icon: XCircle, cls: "text-red-600 bg-red-50 dark:bg-red-500/10 dark:text-red-400", label: "Error" },
+    stale: { icon: AlertTriangle, cls: "text-amber-700 bg-amber-50 dark:bg-amber-500/10 dark:text-amber-400", label: "Using last good run" },
   }[s.status];
   const I = map.icon;
   return (
@@ -41,19 +42,21 @@ export function SourcesPage() {
   if (error || !data) return <div className="mx-auto max-w-6xl px-4 py-16 text-center text-red-600">{error}</div>;
   const run = data.last_run;
   const live = data.sources.filter((s) => s.status === "ok").length;
+  const seasonal = data.sources.filter((s) => s.status === "seasonal").length;
+  const down = data.sources.length - live - seasonal;
   const raw = data.sources.reduce((a, s) => a + s.raw_count, 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 pt-8">
       <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Where the events come from</h1>
       <p className="mt-2 max-w-2xl text-stone-600 dark:text-stone-400">
-        Every listing on Mile High Happenings is gathered automatically from these {data.sources.length} Denver sources,
+        Every listing on Mile High Happenings is gathered automatically from these Denver sources ({live} live right now),
         then cleaned up, sorted into free or paid, tagged by category, and merged when the same event shows up in more than one place.
       </p>
 
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          { k: "Sources live", v: `${live} / ${data.sources.length}` },
+          { k: "Live sources", v: `${live}`, sub: `${seasonal} off-season${down ? ` · ${down} need attention` : ""} · ${data.sources.length} total` },
           { k: "Listings collected", v: raw.toLocaleString() },
           { k: "Unique events", v: data.events_total.toLocaleString() },
           { k: "Last refresh", v: run ? formatDistanceToNow(parseISO(run.finished || run.started), { addSuffix: true }) : "—" },
@@ -61,6 +64,7 @@ export function SourcesPage() {
           <div key={x.k} className="card p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-stone-400">{x.k}</p>
             <p className="mt-1 font-display text-2xl font-bold tabular-nums">{x.v}</p>
+            {"sub" in x && x.sub && <p className="mt-0.5 text-xs text-stone-500">{x.sub}</p>}
           </div>
         ))}
       </div>
@@ -101,6 +105,9 @@ export function SourcesPage() {
                         {s.name} <ExternalLink size={12} className="text-stone-400" />
                       </a>
                       {s.error && <p className="mt-0.5 flex items-center gap-1 text-xs text-red-600"><AlertTriangle size={11} />{s.error.slice(0, 90)}</p>}
+                      {s.warnings.filter((w) => /dropped|filtered/.test(w)).map((w) => (
+                        <p key={w} className="mt-0.5 text-xs text-stone-500">{w}</p>
+                      ))}
                     </td>
                     <td className="px-3 py-2.5"><Status s={s} /></td>
                     <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{s.raw_count.toLocaleString()}</td>

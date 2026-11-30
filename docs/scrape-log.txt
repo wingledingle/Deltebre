@@ -1,43 +1,44 @@
 Scraping denver: 40 sources, 60 days -> ../data/events.db
-  [ok  ] fillmore            11 events     1.5s  
-  [ok  ] redrocks            34 events     1.6s  
-  [ok  ] msudenver           35 events     1.8s  
-  [ok  ] hq                  26 events     0.8s  
-  [ok  ] globehall           15 events     1.1s  
-  [ok  ] visitdenver         34 events     4.1s  
-  [ok  ] lostlake            15 events     1.4s  
-  [ok  ] oriental            19 events     4.6s  
-  [ok  ] cervantes           48 events     3.2s  
-  [ok  ] swallowhill          8 events     0.9s  
-  [ok  ] larimerlounge       55 events     3.4s  
-  [ok  ] comedylounge         4 events     1.0s  
-  [ok  ] improv              12 events     1.3s  
-  [ok  ] dcpa                10 events     1.6s  
-  [ok  ] denverzoo            2 events     0.5s  
+  [ok  ] oriental            18 events     1.0s  
+  [ok  ] redrocks            34 events     1.4s  
+  [ok  ] fillmore            11 events     1.6s  
+  [ok  ] cervantes           48 events     0.9s  
+  [ok  ] globehall           15 events     0.7s  
+  [ok  ] larimerlounge       55 events     0.8s  
+  [ok  ] lostlake            15 events     0.8s  
+  [ok  ] hq                  24 events     2.4s  
+  [ok  ] swallowhill          8 events     0.5s  
+  [ok  ] dcpa                10 events     0.9s  
+  [ok  ] improv              12 events     0.8s  
+  [ok  ] visitdenver         34 events     4.3s  
+  [ok  ] comedylounge         4 events     1.1s  
+  [ok  ] denverzoo            2 events     0.7s  
+  [ok  ] msudenver           31 events     5.0s  
+  [ok  ] butterfly           34 events     0.9s  
   [ok  ] clyffordstill       19 events     0.6s  
-  [ok  ] butterfly           34 events     0.8s  
-  [ok  ] fourmile             5 events     0.4s  
-  [ok  ] buntport            11 events     1.7s  
+  [ok  ] wings               10 events     0.6s  
   [ok  ] botanicgardens       2 events     0.9s  
-  [ok  ] wings               10 events     0.5s  
+  [ok  ] buntport            11 events     1.9s  
+  [ok  ] fourmile             5 events     1.5s  
   [ok  ] mcgregor            33 events     0.6s  
-  [ok  ] westword           716 events     8.1s  
+  [ok  ] denverastro         10 events     2.0s  
+  [ok  ] larimersquare       13 events     1.8s  
   [ok  ] dairyblock          52 events     1.2s  
-  [ok  ] allevents          270 events     8.2s  
-  [ok  ] nuggets             15 events     0.3s  
-  [ok  ] denverastro         10 events     1.9s  
-  [ok  ] larimersquare       17 events     1.8s  
   [ok  ] avalanche           15 events     0.4s  
   [ok  ] broncos              2 events     0.4s  
-  [EMPTY] rockies              0 events     0.4s  
-  [ok  ] auraria_library      3 events     8.8s  
-  [EMPTY] cityparkjazz         0 events     0.4s  
-  [ok  ] dpl                646 events     9.2s  
-  [ok  ] stanley             45 events     2.7s  
-  [ok  ] santafe             13 events     2.8s  
-  [EMPTY] levitt               0 events     2.7s  
-  [ok  ] do303             1886 events    15.3s  
-  [ok  ] meetup             422 events    25.9s  
-  [ok  ] eventbrite        1804 events   157.2s  
+  [ok  ] stanley             45 events     2.5s  
+  [EMPTY] rockies              0 events     0.5s  
+  [EMPTY] cityparkjazz         0 events     0.5s  
+  [ok  ] nuggets             15 events     2.0s  
+  [ok  ] santafe             12 events     2.9s  
+  [EMPTY] levitt               0 events     3.0s  
+  [ok  ] westword          1041 events    16.4s  
+  [ok  ] auraria_library      3 events    16.9s  
+  [ok  ] dpl                934 events    17.4s  
+  [ok  ] meetup             652 events    45.8s  
+  [ok  ] allevents          261 events    76.9s  
+  [ok  ] do303             2764 events   245.3s  
+  [ok  ] eventbrite        4963 events   463.5s  
 
-{'raw': 6358, 'deduped': 5272, 'sources_ok': 40, 'sources_total': 40, 'requests': 448, 'seconds': 157.4}
+{'raw': 11217, 'out_of_area': 1390, 'deduped': 8801, 'sources_live': 37, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 40, 'requests': 1935, 'seconds': 464.2}
+exit=0

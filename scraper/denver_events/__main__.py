@@ -25,7 +25,10 @@ def main(argv=None):
     only = [x.strip() for x in a.only.split(",") if x.strip()] or None
     print(f"Scraping {a.city}: {len(CITIES[a.city]) if not only else len(only)} sources, {a.days} days -> {a.db}")
     summary = run(a.city, a.db, a.days, only, a.workers)
-    return 0 if summary["sources_ok"] else 1
+    if summary["sources_failed"]:
+        print(f"WARNING: sources failed or returned nothing: {', '.join(summary['sources_failed'])}", file=sys.stderr)
+    # non-zero exit so cron/CI notices when several sources break at once
+    return 1 if len(summary["sources_failed"]) >= 3 or not summary["sources_live"] else 0
 
 
 if __name__ == "__main__":

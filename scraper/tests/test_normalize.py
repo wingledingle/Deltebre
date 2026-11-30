@@ -104,7 +104,7 @@ def test_dedupe_key_ignores_support_acts_and_punctuation():
 def test_merge_prefers_venue_source_and_keeps_provenance():
     agg = ev(source="do303", title="Big Show", description="from aggregator", neighborhood="RiNo")
     venue = ev(source="venue", title="Big Show", ticket_url="https://tix", source_id="1")
-    agg.price_type, venue.price_type = "free", "unknown"
+    agg.price_type, agg.is_free, venue.price_type = "free", True, "unknown"
     out = merge_duplicates([agg, venue], {"venue": 3, "do303": 0})
     assert len(out) == 1
     m = out[0]
@@ -135,3 +135,62 @@ def test_clean_address_dedupes_city_state():
     from denver_events.normalize import clean_address
     assert clean_address("2165 Curtis Street,Denver, Colorado, Denver, CO") == "2165 Curtis Street, Denver, CO"
     assert clean_address("1 Main St, Denver, CO 80202") == "1 Main St, Denver, CO 80202"
+
+
+def test_dedupe_v_vs_and_tickets_suffix():
+    a = ev(source="westword", title="Denver Nuggets v Toronto Raptors", venue="Ball Arena")
+    b = ev(source="nuggets", title="Denver Nuggets vs. Toronto Raptors", venue="Ball Arena", source_id="9")
+    c = ev(source="do303", title="Denver Nuggets vs. Toronto Raptors Tickets", venue="Ball Arena")
+    out = merge_duplicates([a, b, c], {"nuggets": 4})
+    assert len(out) == 1 and out[0].source == "nuggets" and len(out[0].also_on) == 2
+
+
+def test_dedupe_does_not_merge_generic_titles_at_different_venues():
+    a = ev(source="do303", title="Trivia Night", venue="Lowry Beer Garden")
+    b = ev(source="eventbrite", title="Trivia Night", venue="Improper City")
+    assert len(merge_duplicates([a, b], {})) == 2
+
+
+def test_dedupe_fuzzy_same_venue_close_time():
+    a = ev(source="allevents", title="The Nutcracker - Colorado Ballet", venue="Ellie Caulkins Opera House")
+    b = ev(source="dcpa", title="Colorado Ballet's The Nutcracker", venue="Ellie Caulkins Opera House",
+           start=datetime(2026, 12, 5, 19, 30, tzinfo=TZ))
+    assert len(merge_duplicates([a, b], {})) == 1
+
+
+def test_dedupe_keeps_distinct_occurrences_from_one_source():
+    a = ev(source="improv", source_id="1-7pm", title="Comic", venue="Improv")
+    b = ev(source="improv", source_id="1-9pm", title="Comic", venue="Improv", start=datetime(2026, 12, 5, 21, 0, tzinfo=TZ))
+    assert len(merge_duplicates([a, b], {})) == 2
+
+
+def test_in_metro():
+    from denver_events.geo import in_metro
+    assert in_metro(ev(lat=39.665, lng=-105.205))            # Red Rocks
+    assert not in_metro(ev(lat=40.015, lng=-105.27))         # Boulder
+    assert not in_metro(ev(address="Winter Park Resort, Winter Park, CO"))
+    assert in_metro(ev(address="1510 Clarkson St, Denver, CO"))
+
+
+def test_junk_filter():
+    from denver_events.pipeline import JUNK
+    for t in ("Gift Card Sale", "Last Day to Drop Classes", "Studio Space for Rent", "Faculty and Staff Holiday Fest",
+              "Cyber Monday 10 Show Punch Card Sale"):
+        assert JUNK.search(t), t
+    for t in ("Holiday Market", "Drop-In Tech Help", "Staff Picks Book Club"):
+        assert not JUNK.search(t), t
+
+
+def test_stated_outside_city_beats_bad_coordinates():
+    from denver_events.geo import in_metro, address_city
+    assert address_city("200 E. South Boulder Road, Lafayette, CO, 80026") == "Lafayette"
+    assert not in_metro(ev(address="190 S. Cascade Ave., Colorado Springs, CO", lat=39.739, lng=-104.985))
+    assert not in_metro(ev(address="200 E. South Boulder Road, Lafayette, CO, 80026", lat=39.98, lng=-105.09))
+    assert in_metro(ev(address="1503 Boulder Street, Denver, CO, 80211", lat=39.758, lng=-105.011))
+
+
+def test_dedupe_title_containment_same_venue():
+    a = ev(source="westword", title="The Nutcracker", venue="Ellie Caulkins Opera House", all_day=True)
+    b = ev(source="do303", title="Colorado Ballet - The Nutcracker", venue="Ellie Caulkins Opera House", source_id="1")
+    c = ev(source="do303", title="International Youth Ballet's Nutcracker", venue="Parsons Theatre", source_id="2")
+    assert len(merge_duplicates([a, b, c], {})) == 2

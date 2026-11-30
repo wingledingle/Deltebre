@@ -1,0 +1,108 @@
+"""API tests against a small fixture database (run: python -m pytest -q server)."""
+import importlib
+import json
+import sqlite3
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scraper"))
+from denver_events.pipeline import SCHEMA  # noqa: E402
+
+TZ = ZoneInfo("America/Denver")
+TODAY = datetime.now(TZ).date()
+D1 = TODAY + timedelta(days=3)
+
+
+def row(id, title, day, hour=19, cats=("Music",), price="paid", ongoing=0, end=None, desc="", all_day=0):
+    start = datetime(day.year, day.month, day.day, hour % 24, 0, tzinfo=TZ).isoformat()
+    return (id, "src", id, title, start, end, day.isoformat(), all_day, f"https://x/{id}", desc, "", "Venue", "Addr",
+            "", None, None, None, None, "", price, 0, "", json.dumps(list(cats)), "[]", "", "[]", ongoing, 1)
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    db = tmp_path / "events.db"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA)
+    exhibit_end = (D1 + timedelta(days=30)).isoformat() + "T17:00:00-07:00"
+    con.executemany(f"INSERT INTO events VALUES ({','.join('?' * 28)})", [
+        row("a", "Jazz Night", D1, 20, ("Music",), "free", desc="a" * 500),
+        row("b", "Stand-up Hour", D1, 21, ("Comedy",)),
+        row("c", "Late DJ Set", D1, 0, ("Music", "Nightlife")),
+        row("d", "Pottery 101", D1, 10, ("Arts & Exhibits",), "unknown"),
+        row("e", "Big Exhibit", TODAY - timedelta(days=10), 10, ("Arts & Exhibits",), ongoing=1, end=exhibit_end),
+        row("f", "100% Fun_Run", D1, 9, ("Outdoors & Fitness",), "free"),
+    ])
+    con.execute("INSERT INTO sources (key, name, kind, kept_count, status) VALUES ('src', 'Src', 'venue', 6, 'ok')")
+    con.commit()
+    con.close()
+    monkeypatch.setenv("EVENTS_DB", str(db))
+    import server.app as app_mod
+    importlib.reload(app_mod)
+    from fastapi.testclient import TestClient
+    return TestClient(app_mod.app)
+
+
+def ids(resp):
+    return sorted(e["id"] for e in resp.json()["events"])
+
+
+def test_day_includes_overlapping_ongoing(client):
+    r = client.get(f"/api/events?from={D1}&to={D1}")
+    assert ids(r) == ["a", "b", "c", "d", "e", "f"]
+    j = r.json()
+    assert j["dated_total"] == 5 and j["ongoing_total"] == 1 and j["free_total"] == 2
+
+
+def test_categories_are_or(client):
+    r = client.get(f"/api/events?from={D1}&to={D1}&category=Music&category=Comedy")
+    assert ids(r) == ["a", "b", "c"]
+
+
+def test_price_filter(client):
+    assert ids(client.get(f"/api/events?from={D1}&price=free")) == ["a", "f"]
+
+
+def test_night_includes_after_midnight(client):
+    assert ids(client.get(f"/api/events?from={D1}&time_of_day=night")) == ["b", "c"]
+
+
+def test_search_escapes_like_wildcards(client):
+    assert ids(client.get(f"/api/events?from={D1}&q=100%25")) == ["f"]
+    assert ids(client.get(f"/api/events?from={D1}&q=Jaz_")) == []    # "_" is literal: must not match "Jazz"
+    assert ids(client.get(f"/api/events?from={D1}&q=fun_run")) == ["f"]
+
+
+def test_list_truncates_description_but_detail_is_full(client):
+    lst = client.get(f"/api/events?from={D1}").json()["events"]
+    assert len(next(e for e in lst if e["id"] == "a")["description"]) == 160
+    assert len(client.get("/api/events/a").json()["description"]) == 500
+
+
+def test_ids_lookup(client):
+    assert ids(client.get("/api/events?ids=a&ids=e&ids=nope")) == ["a", "e"]
+
+
+def test_days_counts_respect_filters(client):
+    d = {x["day"]: x for x in client.get(f"/api/days?from={TODAY}&to={D1}&category=Music").json()["days"]}
+    assert d[D1.isoformat()]["n"] == 2 and d[D1.isoformat()]["free"] == 1
+
+
+def test_ics_is_folded_and_valid(client):
+    r = client.get("/api/events/a.ics")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/calendar")
+    body = r.text
+    assert body.startswith("BEGIN:VCALENDAR\r\n") and "BEGIN:VEVENT" in body
+    assert all(len(line.encode()) <= 75 for line in body.split("\r\n"))
+
+
+def test_unknown_event_404(client):
+    assert client.get("/api/events/zzz").status_code == 404
+
+
+def test_facets_live_sources(client):
+    assert client.get("/api/facets").json()["sources_live"] == 1

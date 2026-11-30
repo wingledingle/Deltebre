@@ -1,5 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { addDays, endOfMonth, format, getDay, startOfMonth } from "date-fns";
 import type { DayCount } from "../api";
@@ -14,17 +15,21 @@ interface Props {
   onChange: (from: string, to: string) => void;
 }
 
-function weekendRange(today: string): [string, string] {
+function weekendRange(today: string): { label: string; range: [string, string] } {
   const d = dayFromIso(today);
   const dow = getDay(d); // 0 Sun..6 Sat
-  if (dow === 0) return [today, today];
-  if (dow === 6) return [today, addDaysIso(today, 1)];
+  if (dow === 0) {  // Sunday: "this weekend" would just be today, so offer the next one
+    const fri = addDaysIso(today, 5);
+    return { label: "Next weekend", range: [fri, addDaysIso(fri, 2)] };
+  }
+  if (dow === 6) return { label: "This weekend", range: [today, addDaysIso(today, 1)] };
   const fri = addDaysIso(today, 5 - dow);
-  return [fri, addDaysIso(fri, 2)];
+  return { label: "This weekend", range: [fri, addDaysIso(fri, 2)] };
 }
 
 export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
+  const calBtn = useRef<HTMLButtonElement>(null);
   const [calOpen, setCalOpen] = useState(false);
   const days = useMemo(() => {
     const last = maxDay && maxDay > addDaysIso(today, 30) ? maxDay : addDaysIso(today, 45);
@@ -33,7 +38,8 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
     return out;
   }, [today, maxDay]);
   const maxN = Math.max(1, ...Object.values(counts).map((c) => c.n));
-  const [wkFrom, wkTo] = weekendRange(today);
+  const wk = weekendRange(today);
+  const [wkFrom, wkTo] = wk.range;
   const single = from === to;
 
   useEffect(() => {
@@ -44,7 +50,7 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
   const quick = [
     { label: "Today", f: today, t: today },
     { label: "Tomorrow", f: addDaysIso(today, 1), t: addDaysIso(today, 1) },
-    { label: "This weekend", f: wkFrom, t: wkTo },
+    { label: wk.label, f: wkFrom, t: wkTo },
     { label: "Next 7 days", f: today, t: addDaysIso(today, 6) },
   ];
 
@@ -56,31 +62,46 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
             {q.label}
           </button>
         ))}
-        <div className="relative">
-          <button onClick={() => setCalOpen((o) => !o)} className={clsx("chip", calOpen && "chip-on")} aria-expanded={calOpen}>
-            <CalendarDays size={15} /> Pick a date
-          </button>
-          {calOpen && (
-            <MonthPicker
-              today={today}
-              selected={from}
-              counts={counts}
-              onPick={(d) => { onChange(d, d); setCalOpen(false); }}
-              onClose={() => setCalOpen(false)}
-            />
-          )}
-        </div>
+        <button ref={calBtn} onClick={() => setCalOpen((o) => !o)} className={clsx("chip", calOpen && "chip-on")}
+          aria-expanded={calOpen} aria-haspopup="dialog">
+          <CalendarDays size={15} /> Pick a date
+        </button>
+        {calOpen && (
+          <MonthPicker
+            anchor={calBtn.current}
+            today={today}
+            selected={from}
+            counts={counts}
+            onPick={(d) => { onChange(d, d); setCalOpen(false); calBtn.current?.focus(); }}
+            onClose={() => { setCalOpen(false); calBtn.current?.focus(); }}
+          />
+        )}
       </div>
 
       <div className="relative">
         <button
           aria-label="Scroll dates left"
           onClick={() => scroller.current?.scrollBy({ left: -400, behavior: "smooth" })}
-          className="absolute -left-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-stone-200 bg-white shadow-card hover:bg-stone-50 dark:border-ink-700 dark:bg-ink-900 md:grid"
+          tabIndex={-1}
+          className="absolute -left-12 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-stone-200 bg-white shadow-card hover:bg-stone-50 dark:border-ink-700 dark:bg-ink-900 2xl:grid"
         >
           <ChevronLeft size={18} />
         </button>
-        <div ref={scroller} className="flex gap-2 overflow-x-auto scroll-smooth py-1 no-scrollbar md:px-1">
+        <div
+          ref={scroller}
+          role="listbox"
+          aria-label="Choose a day (use arrow keys)"
+          aria-orientation="horizontal"
+          className="flex gap-2 overflow-x-auto scroll-smooth py-1 no-scrollbar md:px-1"
+          onKeyDown={(ev) => {
+            const step = { ArrowRight: 1, ArrowLeft: -1, Home: -999, End: 999 }[ev.key];
+            if (!step) return;
+            ev.preventDefault();
+            const i = Math.max(0, Math.min(days.length - 1, days.indexOf(from) + step));
+            onChange(days[i], days[i]);
+            requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>(`[data-day="${days[i]}"]`)?.focus());
+          }}
+        >
           {days.map((d) => {
             const date = dayFromIso(d);
             const c = counts[d];
@@ -92,6 +113,10 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
               <button
                 key={d}
                 data-day={d}
+                role="option"
+                aria-selected={active}
+                aria-label={`${format(date, "EEEE, MMMM d")}${c ? `, ${c.n} events, ${c.free} free` : ""}`}
+                tabIndex={d === (days.includes(from) ? from : today) ? 0 : -1}
                 onClick={() => onChange(d, d)}
                 className={clsx(
                   "group relative flex w-[62px] shrink-0 flex-col items-center rounded-2xl border px-1 pb-2 pt-1.5 transition",
@@ -120,7 +145,8 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
         <button
           aria-label="Scroll dates right"
           onClick={() => scroller.current?.scrollBy({ left: 400, behavior: "smooth" })}
-          className="absolute -right-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-stone-200 bg-white shadow-card hover:bg-stone-50 dark:border-ink-700 dark:bg-ink-900 md:grid"
+          tabIndex={-1}
+          className="absolute -right-12 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-stone-200 bg-white shadow-card hover:bg-stone-50 dark:border-ink-700 dark:bg-ink-900 2xl:grid"
         >
           <ChevronRight size={18} />
         </button>
@@ -129,25 +155,57 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
   );
 }
 
-function MonthPicker({ today, selected, counts, onPick, onClose }: {
-  today: string; selected: string; counts: Record<string, DayCount>; onPick: (d: string) => void; onClose: () => void;
+function MonthPicker({ anchor, today, selected, counts, onPick, onClose }: {
+  anchor: HTMLElement | null; today: string; selected: string; counts: Record<string, DayCount>;
+  onPick: (d: string) => void; onClose: () => void;
 }) {
   const [month, setMonth] = useState(() => startOfMonth(dayFromIso(selected)));
   const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [sheet, setSheet] = useState(() => innerWidth < 640);
+  useLayoutEffect(() => {
+    const place = () => {
+      const isSheet = innerWidth < 640;
+      setSheet(isSheet);
+      if (isSheet || !anchor) return setPos(null);
+      const r = anchor.getBoundingClientRect();
+      const w = 320;
+      setPos({ left: Math.max(16, Math.min(r.left, innerWidth - w - 16)), top: r.bottom + 8 });
+    };
+    place();
+    addEventListener("resize", place);
+    addEventListener("scroll", place, true);
+    return () => { removeEventListener("resize", place); removeEventListener("scroll", place, true); };
+  }, [anchor]);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("[data-selected=true], button:not([disabled])")?.focus(); }, []);
   useEffect(() => {
-    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current && !ref.current.contains(t) && !anchor?.contains(t)) onClose();
+    };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     setTimeout(() => document.addEventListener("mousedown", onDoc));
     addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDoc); removeEventListener("keydown", onKey); };
-  }, [onClose]);
+  }, [onClose, anchor]);
   const first = startOfMonth(month);
   const last = endOfMonth(month);
   const cells: (Date | null)[] = Array(getDay(first)).fill(null);
   for (let d = first; d <= last; d = addDays(d, 1)) cells.push(d);
   const maxN = Math.max(1, ...Object.values(counts).map((c) => c.n));
-  return (
-    <div ref={ref} className="card absolute left-0 top-11 z-40 w-[320px] animate-fade-in p-4 shadow-lift">
+  return createPortal(
+    <>
+    {sheet &&<div className="fixed inset-0 z-40 animate-fade-in bg-black/40" aria-hidden />}
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label="Pick a date"
+      className={clsx(
+        "card z-50 p-4 shadow-lift",
+        sheet ? "fixed inset-x-0 bottom-0 animate-slide-up rounded-b-none pb-8" : "fixed w-[320px] animate-fade-in",
+      )}
+      style={sheet ? undefined : pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
+    >
       <div className="mb-3 flex items-center justify-between">
         <button className="grid h-8 w-8 place-items-center rounded-lg hover:bg-stone-100 dark:hover:bg-ink-800" onClick={() => setMonth(addDays(first, -1))} aria-label="Previous month">
           <ChevronLeft size={16} />
@@ -171,6 +229,8 @@ function MonthPicker({ today, selected, counts, onPick, onClose }: {
             <button
               key={i}
               disabled={past}
+              data-selected={iso === selected}
+              aria-label={`${format(d, "EEEE, MMMM d")}${c ? `, ${c.n} events` : ""}`}
               onClick={() => onPick(iso)}
               title={c ? `${c.n} events · ${c.free} free` : "No events loaded"}
               className={clsx(
@@ -189,5 +249,7 @@ function MonthPicker({ today, selected, counts, onPick, onClose }: {
       </div>
       <p className="mt-3 text-xs text-stone-500">Shading shows how many events are scheduled each day.</p>
     </div>
+    </>,
+    document.body,
   );
 }

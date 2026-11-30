@@ -16,28 +16,56 @@ interface Props {
   onSave: (e: EventItem) => void;
 }
 
-export function EventDrawer({ e, onClose, sourceName, saved, onSave }: Props) {
+export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }: Props) {
   const [copied, setCopied] = useState(false);
+  const [full, setFull] = useState<EventItem | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const isOpen = !!listEvent;
+
+  // list rows carry a short description; load the full record
+  useEffect(() => {
+    setFull(null);
+    setCopied(false);
+    if (!listEvent) return;
+    const ac = new AbortController();
+    fetch(`/api/events/${listEvent.id}`, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null)).then((d) => d && setFull(d)).catch(() => {});
+    return () => ac.abort();
+  }, [listEvent]);
 
   useEffect(() => {
-    if (!e) return;
-    const onKey = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
+    if (!isOpen) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") { onClose(); return; }
+      if (ev.key !== "Tab" || !panel.current) return;
+      const f = [...panel.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), [tabindex='0']")];
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (ev.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
+        ev.preventDefault(); last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault(); first.focus();
+      }
+    };
     addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     panel.current?.focus();
-    return () => { removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [e, onClose]);
+    return () => {
+      removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [isOpen, onClose]);
 
-  useEffect(() => setCopied(false), [e]);
-
-  if (!e) return null;
+  if (!listEvent) return null;
+  const e = full && full.id === listEvent.id ? full : listEvent;
   const meta = catMeta(e.categories[0]);
   const ticket = e.ticket_url || e.url;
 
   const share = async () => {
-    const url = `${location.origin}${location.pathname}${location.search ? location.search + "&" : "?"}event=${e.id}`;
+    const url = `${location.origin}/?event=${e.id}`;
     try {
       if (navigator.share) await navigator.share({ title: e.title, url });
       else { await navigator.clipboard.writeText(url); setCopied(true); }
@@ -118,7 +146,10 @@ export function EventDrawer({ e, onClose, sourceName, saved, onSave }: Props) {
                 </dd>
                 {e.price_inferred && (
                   <dd className="mt-0.5 flex items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
-                    <Info size={12} /> Venue sells tickets; exact price not listed by the source.
+                    <Info size={12} className="shrink-0" />
+                    {e.price_type === "free"
+                      ? "No admission fee is listed by the source — confirm with the organizer."
+                      : "Sold through a ticketing site; the source doesn't list the price."}
                   </dd>
                 )}
                 {e.price_type === "unknown" && (

@@ -1,0 +1,62 @@
+[
+  {
+    "name": "Month picker opens and is fully visible",
+    "ok": true,
+    "detail": "{\"x\":515.390625,\"y\":263.5,\"width\":320,\"height\":345.6875}"
+  },
+  {
+    "name": "Picking a date navigates",
+    "ok": true,
+    "detail": "http://localhost:8000/?from=2026-12-10&to=2026-12-10"
+  },
+  {
+    "name": "Keyboard Tab reaches an event card within 60 presses",
+    "ok": false,
+    "detail": ""
+  },
+  {
+    "name": "ArrowRight on the date strip moves to the next day",
+    "ok": true,
+    "detail": "http://localhost:8000/?from=2026-12-06&to=2026-12-06"
+  },
+  {
+    "name": "Closing drawer does not leave a Back entry that reopens it",
+    "ok": true,
+    "detail": "http://localhost:8000/?from=2026-12-05&to=2026-12-05"
+  },
+  {
+    "name": "Two categories widen results (OR)",
+    "ok": true,
+    "detail": "music=108 comedy=34 both=139"
+  },
+  {
+    "name": "Busy-day API responds under 300 ms",
+    "ok": true,
+    "detail": "57 ms"
+  },
+  {
+    "name": "Viewer in Asia/Tokyo sees Denver date and wall-clock time",
+    "ok": true,
+    "detail": "h1=\"Saturday, December 5\" expect \"6 am\""
+  },
+  {
+    "name": "Viewer in America/New_York sees Denver date and wall-clock time",
+    "ok": true,
+    "detail": "h1=\"Saturday, December 5\" expect \"6 am\""
+  },
+  {
+    "name": "Mobile month picker is a visible bottom sheet within the screen",
+    "ok": true,
+    "detail": "{\"x\":0,\"y\":268.3125,\"width\":390,\"height\":395.6875}"
+  },
+  {
+    "name": "No horizontal overflow on phone",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "No console/page errors",
+    "ok": true,
+    "detail": "[]"
+  }
+]

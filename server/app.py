@@ -31,6 +31,15 @@ def db() -> sqlite3.Connection:
     return con
 
 
+LIST_FIELDS = ("id, source, title, start, end, day, all_day, url, image, venue, address, neighborhood, lat, lng, "
+               "price_min, price_max, price_text, price_type, price_inferred, ticket_url, categories, tags, "
+               "age_restriction, also_on, ongoing, substr(description, 1, 160) AS description")
+
+
+def _like(term: str) -> str:
+    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 def row_to_event(r: sqlite3.Row) -> dict:
     d = dict(r)
     for k in ("categories", "tags", "also_on"):
@@ -42,28 +51,39 @@ def row_to_event(r: sqlite3.Row) -> dict:
     return d
 
 
-def _filters(price: str, category: list[str], source: list[str], q: str, neighborhood: str, venue: str):
+TIME_RANGES = {"morning": [("05", "11")], "afternoon": [("12", "16")], "evening": [("17", "20")],
+               "night": [("21", "23"), ("00", "04")]}
+
+
+def _filters(price: str, category: list[str], source: list[str], q: str, neighborhood: str, venue: str,
+             time_of_day: str = ""):
     where, args = [], []
     if price in ("free", "paid", "unknown"):
         where.append("price_type = ?")
         args.append(price)
-    for c in category:
-        where.append("categories LIKE ?")
-        args.append(f'%"{c}"%')
+    if category:   # any of the selected categories
+        where.append("(" + " OR ".join("categories LIKE ?" for _ in category) + ")")
+        args += [f'%"{c}"%' for c in category]
     if source:
         where.append(f"(source IN ({','.join('?' * len(source))}) OR " +
                      " OR ".join("also_on LIKE ?" for _ in source) + ")")
         args += source + [f'%"source": "{s}"%' for s in source]
     if q:
         for term in q.split()[:6]:
-            where.append("(title LIKE ? OR venue LIKE ? OR description LIKE ? OR neighborhood LIKE ?)")
-            args += [f"%{term}%"] * 4
+            where.append("(title LIKE ? ESCAPE '\\' OR venue LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' "
+                         "OR neighborhood LIKE ? ESCAPE '\\')")
+            args += [_like(term)] * 4
     if neighborhood:
         where.append("neighborhood = ?")
         args.append(neighborhood)
     if venue:
         where.append("venue = ?")
         args.append(venue)
+    if time_of_day in TIME_RANGES:
+        rng = TIME_RANGES[time_of_day]
+        where.append("(all_day = 0 AND (" + " OR ".join("substr(start,12,2) BETWEEN ? AND ?" for _ in rng) + "))")
+        for a, b in rng:
+            args += [a, b]
     return where, args
 
 
@@ -81,46 +101,57 @@ def events(
     start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to"),
     price: str = "all", category: list[str] = Query(default=[]), source: list[str] = Query(default=[]),
     q: str = "", neighborhood: str = "", venue: str = "", time_of_day: str = "",
-    sort: str = "time", limit: int = Query(2000, le=5000), offset: int = 0,
+    sort: str = "time", limit: int = Query(5000, le=10000), offset: int = 0, ids: list[str] = Query(default=[]),
 ):
+    if ids:   # refresh specific events (e.g. a viewer's saved list)
+        with db() as con:
+            rows = con.execute(f"SELECT {LIST_FIELDS} FROM events WHERE id IN ({','.join('?' * len(ids[:200]))})",
+                               ids[:200]).fetchall()
+        return {"total": len(rows), "events": [row_to_event(r) for r in rows]}
     today = datetime.now(TZ).date()
     d0 = _parse_day(start, today)
     d1 = _parse_day(end, d0)
-    where, args = _filters(price, category, source, q, neighborhood, venue)
+    if d1 < d0:
+        d1 = d0
+    where, args = _filters(price, category, source, q, neighborhood, venue, time_of_day)
     # single-day events in range, plus multi-day/ongoing events overlapping the range
     span = ("((ongoing = 0 AND day BETWEEN ? AND ?) OR "
             "(ongoing = 1 AND day <= ? AND COALESCE(substr(end,1,10), day) >= ?))")
     where.insert(0, span)
     args = [d0.isoformat(), d1.isoformat(), d1.isoformat(), d0.isoformat()] + args
-    if time_of_day in ("morning", "afternoon", "evening", "night"):
-        rng = {"morning": ("05", "11"), "afternoon": ("12", "16"), "evening": ("17", "20"), "night": ("21", "23")}
-        a, b = rng[time_of_day]
-        where.append("all_day = 0 AND substr(start,12,2) BETWEEN ? AND ?")
-        args += [a, b]
-    if d0 == today:   # hide single events that already ended today
-        cutoff = (datetime.now(TZ) - timedelta(hours=2)).isoformat()
-        where.append("(ongoing = 1 OR all_day = 1 OR day > ? OR start >= ? OR COALESCE(end, '') >= ?)")
-        args += [today.isoformat(), cutoff[:19], cutoff[:19]]
+    if d0 <= today <= d1:   # hide single events that already ended today
+        cutoff = (datetime.now(TZ) - timedelta(hours=2)).isoformat()[:19]
+        where.append("(ongoing = 1 OR all_day = 1 OR day != ? OR start >= ? OR COALESCE(end, '') >= ?)")
+        args += [today.isoformat(), cutoff, cutoff]
     order = {"time": "start", "price": "price_type = 'free' DESC, COALESCE(price_min, 9999), start",
              "title": "title COLLATE NOCASE"}.get(sort, "start")
-    sql = f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"
+    w = " AND ".join(where)
     with db() as con:
-        rows = con.execute(sql, args + [limit, offset]).fetchall()
-        total = con.execute(f"SELECT COUNT(*) FROM events WHERE {' AND '.join(where)}", args).fetchone()[0]
-    return {"total": total, "from": d0.isoformat(), "to": d1.isoformat(), "events": [row_to_event(r) for r in rows]}
+        rows = con.execute(f"SELECT {LIST_FIELDS} FROM events WHERE {w} ORDER BY ongoing, {order} LIMIT ? OFFSET ?",
+                           args + [limit, offset]).fetchall()
+        t = con.execute(f"SELECT COUNT(*), SUM(ongoing = 1), SUM(ongoing = 0 AND price_type = 'free') "
+                        f"FROM events WHERE {w}", args).fetchone()
+    total, ongoing, free = t[0] or 0, t[1] or 0, t[2] or 0
+    return {"total": total, "dated_total": total - ongoing, "ongoing_total": ongoing, "free_total": free,
+            "from": d0.isoformat(), "to": d1.isoformat(), "truncated": total > offset + len(rows),
+            "events": [row_to_event(r) for r in rows]}
 
 
 @app.get("/api/days")
 def days(start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to"),
          price: str = "all", category: list[str] = Query(default=[]), source: list[str] = Query(default=[]),
-         q: str = ""):
+         q: str = "", neighborhood: str = "", time_of_day: str = ""):
     """Per-day counts (single-day events only) for the calendar heatmap."""
     today = datetime.now(TZ).date()
     d0 = _parse_day(start, today)
     d1 = _parse_day(end, d0 + timedelta(days=41))
-    where, args = _filters(price, category, source, q, "", "")
+    where, args = _filters(price, category, source, q, neighborhood, "", time_of_day)
     where = ["ongoing = 0", "day BETWEEN ? AND ?"] + where
     args = [d0.isoformat(), d1.isoformat()] + args
+    if d0 <= today:   # same "already ended" cutoff as /api/events so the strip matches the list
+        cutoff = (datetime.now(TZ) - timedelta(hours=2)).isoformat()[:19]
+        where.append("(all_day = 1 OR day != ? OR start >= ? OR COALESCE(end, '') >= ?)")
+        args += [today.isoformat(), cutoff, cutoff]
     with db() as con:
         rows = con.execute(f"SELECT day, COUNT(*) n, SUM(price_type='free') free, SUM(price_type='paid') paid "
                            f"FROM events WHERE {' AND '.join(where)} GROUP BY day ORDER BY day", args).fetchall()
@@ -137,13 +168,14 @@ def facets():
         hoods = con.execute("SELECT neighborhood, COUNT(*) n FROM events WHERE neighborhood != '' "
                             "GROUP BY neighborhood ORDER BY n DESC").fetchall()
         prices = con.execute("SELECT price_type, COUNT(*) n FROM events GROUP BY price_type").fetchall()
-        srcs = con.execute("SELECT key, name, kind, kept_count FROM sources ORDER BY name").fetchall()
+        srcs = con.execute("SELECT key, name, kind, kept_count, status FROM sources ORDER BY name").fetchall()
         rng = con.execute("SELECT MIN(day), MAX(day) FROM events").fetchone()
     return {
         "categories": sorted(({"name": k, "count": v} for k, v in cats.items()), key=lambda x: -x["count"]),
         "neighborhoods": [dict(r) for r in hoods],
         "prices": {r["price_type"]: r["n"] for r in prices},
         "sources": [dict(r) for r in srcs],
+        "sources_live": sum(1 for r in srcs if r["status"] in ("ok", "stale")),
         "range": {"min": rng[0], "max": rng[1]},
     }
 
@@ -176,6 +208,19 @@ def _ics_escape(s: str) -> str:
     return (s or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
+def _fold(line: str) -> str:
+    """RFC 5545: lines longer than 75 octets are folded with CRLF + space."""
+    out, cur = [], b""
+    for ch in line:
+        b = ch.encode()
+        if len(cur) + len(b) > (75 if not out else 74):
+            out.append(cur.decode())
+            cur = b""
+        cur += b
+    out.append(cur.decode())
+    return "\r\n ".join(out)
+
+
 def ics(ev: dict) -> str:
     st = datetime.fromisoformat(ev["start"])
     en = datetime.fromisoformat(ev["end"]) if ev["end"] else st + timedelta(hours=2)
@@ -185,11 +230,13 @@ def ics(ev: dict) -> str:
         fmt = lambda d: d.astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")  # noqa: E731
         dt = f"DTSTART:{fmt(st)}\r\nDTEND:{fmt(en)}"
     loc = ", ".join(x for x in (ev["venue"], ev["address"]) if x)
-    return ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Mile High Happenings//EN\r\nBEGIN:VEVENT\r\n"
-            f"UID:{ev['id']}@milehighhappenings\r\nDTSTAMP:{datetime.utcnow():%Y%m%dT%H%M%SZ}\r\n{dt}\r\n"
-            f"SUMMARY:{_ics_escape(ev['title'])}\r\nLOCATION:{_ics_escape(loc)}\r\n"
-            f"DESCRIPTION:{_ics_escape((ev['description'] or '')[:800] + chr(10) + ev['url'])}\r\nURL:{ev['url']}\r\n"
-            "END:VEVENT\r\nEND:VCALENDAR\r\n")
+    stamp = datetime.now(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mile High Happenings//EN", "BEGIN:VEVENT",
+             f"UID:{ev['id']}@milehighhappenings", f"DTSTAMP:{stamp}", *dt.split("\r\n"),
+             f"SUMMARY:{_ics_escape(ev['title'])}", f"LOCATION:{_ics_escape(loc)}",
+             f"DESCRIPTION:{_ics_escape((ev['description'] or '')[:800] + chr(10) + ev['url'])}",
+             f"URL:{ev['url']}", "END:VEVENT", "END:VCALENDAR"]
+    return "\r\n".join(_fold(x) for x in lines) + "\r\n"
 
 
 @app.get("/api/health")

@@ -33,12 +33,13 @@ class Event:
     tags: list[str] = field(default_factory=list)
     source_id: str = ""               # stable id within the source if available
     age_restriction: str = ""
+    price_inferred: bool = False      # True when free/paid is inferred (source default or weak evidence)
 
     # filled by pipeline
     id: str = ""
     price_type: str = "unknown"       # free | paid | unknown
-    price_inferred: bool = False      # True when free/paid came from the source default, not the listing
     also_on: list[dict] = field(default_factory=list)
+    ongoing_hint: bool = False
 
     def compute_id(self) -> str:
         basis = f"{self.source}|{self.source_id or self.url}|{self.title}|{self.start.isoformat()}"
