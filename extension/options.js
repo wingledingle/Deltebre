@@ -11,8 +11,12 @@
     fullName: 'Leave blank to use first + last name',
     authCountries: 'Eligibility questions that name a country are only answered if it is listed here. Comma-separated.',
     salary: 'Only filled into boxes clearly asking for expected salary',
+    authOnlyApplyHere: 'If Yes, questions like "authorized to work in the country of this job?" are answered too. If you sometimes apply abroad, leave it unanswered: those questions get flagged for you instead.',
   };
-  const EXTRA = [{ key: 'authCountries', title: 'Countries the eligibility answers apply to', group: 'Eligibility', kind: 'text' }];
+  const EXTRA = [
+    { key: 'authCountries', title: 'Countries the eligibility answers apply to', group: 'Eligibility', kind: 'text' },
+    { key: 'authOnlyApplyHere', title: 'I only apply to jobs located in these countries', group: 'Eligibility', kind: 'yesno' },
+  ];
   let resumeFile = null;
 
   function build() {

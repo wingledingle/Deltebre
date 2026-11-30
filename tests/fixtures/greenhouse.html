@@ -22,5 +22,13 @@
   <div class="field"><label for="veteran">Veteran Status</label><select id="veteran"><option value="">Please select</option><option>I am not a protected veteran</option></select></div>
   <button type="submit" id="submit_app">Submit Application</button>
 </form>
-<script>window.submitted=false;document.getElementById('application_form').addEventListener('submit',e=>{e.preventDefault();window.submitted=true;});</script>
+<script>
+// Like Greenhouse: once a file is chosen, the "Attach" button is replaced by the file name.
+document.getElementById('resume').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const box = document.getElementById('resume_fieldset');
+  box.querySelector('button').remove(); e.target.remove();
+  box.insertAdjacentHTML('beforeend', '<span class="filename">' + f.name + '</span>');
+});
+window.submitted=false;document.getElementById('application_form').addEventListener('submit',e=>{e.preventDefault();window.submitted=true;});</script>
 </body></html>

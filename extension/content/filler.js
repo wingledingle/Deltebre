@@ -2,13 +2,15 @@
  * In-page form filler. Injected on demand (never runs until you click "Fill").
  *
  * Correctness rules, in priority order:
- *  1. Never submit anything. Never click buttons.
+ *  1. Never submit. While it works, a capture-phase listener blocks every form submission. The only
+ *     things it clicks are dropdown options and "Yes"/"No" answer buttons.
  *  2. Never overwrite a field that already has a value.
- *  3. Only fill when exactly one profile field matches with high confidence.
- *     Any conflict between signals (label vs. name vs. autocomplete) => ask the user.
+ *  3. Fill only when exactly one profile field matches with high confidence. If signals conflict
+ *     (label vs. name vs. autocomplete), ask the user.
  *  4. Never answer sensitive questions (EEO, disability, veteran, DOB, SSN, ...).
- *  5. Never fill fields that are about another person (references, emergency contact).
- *  6. After filling, re-read every field and flag anything the page changed or rejected.
+ *  5. Never fill fields that are about another person (references, emergency contact, past employer).
+ *  6. Wait for the page to finish loading first. After filling, re-read every field, and count an
+ *     upload as done only if the site shows the file name.
  *  7. Report everything it did NOT fill that looks required, so nothing slips by.
  */
 (function () {
@@ -21,12 +23,14 @@
   const TEXT_TYPES = new Set(['', 'text', 'email', 'tel', 'url', 'number', 'search']);
   const PANEL_ID = '__jobfill_panel_host';
   const COLORS = { ok: '#16a34a', warn: '#d97706', skip: '#9ca3af' };
+  const REQ_MARK = /[*✱∗⁎＊✲✳†]/;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Prefix tokens that are allowed in front of a matching name/id ("job_application[first_name]").
   const GENERIC_ATTR_TOKENS = new Set(['job', 'application', 'applicant', 'candidate', 'input', 'field', 'form',
     'contact', 'personal', 'info', 'information', 'details', 'detail', 'legal', 'section', 'name', 'address',
     'phone', 'user', 'profile', 'basic', 'your', 'my', 'me', 'person', 'data', 'value', 'txt', 'text', 'fld',
-    'cards', 'card', 'urls', 'social', 'links', 'link', 'primary', 'home', 'current', 'main']);
+    'cards', 'card', 'urls', 'social', 'links', 'link', 'primary', 'home', 'current', 'main', 'systemfield']);
 
   // ---------- DOM helpers ----------
 
@@ -41,34 +45,43 @@
   }
 
   function isVisible(el) {
-    if (!el.isConnected) return false;
+    if (!el || !el.isConnected) return false;
     const st = getComputedStyle(el);
     if (st.display === 'none' || st.visibility === 'hidden') return false;
     return el.getClientRects().length > 0;
   }
 
+  /** Visible text only: hidden status messages ("Couldn't auto-read resume") are ignored. */
   function textOf(node) {
     if (!node) return '';
-    const clone = node.cloneNode(true);
-    if (clone.querySelectorAll) {
-      clone.querySelectorAll('input, select, textarea, option, script, style, noscript, button, [aria-hidden="true"]')
-        .forEach((n) => n.remove());
-    }
-    return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    let out = '';
+    const walk = (n) => {
+      if (n.nodeType === 3) { out += n.textContent; return; }
+      if (n.nodeType !== 1) return;
+      if (n.matches('input, select, textarea, option, script, style, noscript, button, svg, [aria-hidden="true"]')) return;
+      if (n.isConnected) {
+        const st = getComputedStyle(n);
+        if (st.display === 'none' || st.visibility === 'hidden') return;
+      }
+      for (const c of n.childNodes) walk(c);
+      out += ' ';
+    };
+    walk(node);
+    return out.replace(/\s+/g, ' ').trim();
   }
 
-  function byIds(ids, doc) {
+  function byIds(ids, root) {
     return String(ids || '').split(/\s+/).filter(Boolean)
-      .map((id) => textOf(doc.getElementById(id))).filter(Boolean).join(' ');
+      .map((id) => textOf(root.getElementById(id))).filter(Boolean).join(' ');
   }
 
   const hasControl = (n) => n.nodeType === 1 &&
-    (n.matches('input:not([type=hidden]), select, textarea') || n.querySelector('input:not([type=hidden]), select, textarea'));
+    (n.matches('input:not([type=hidden]), select, textarea') || !!n.querySelector('input:not([type=hidden]), select, textarea'));
 
   /** Text placed just before an element (e.g. <div class="label">Phone</div><div><input></div>). */
-  function nearbyText(el, stopAt) {
+  function nearbyText(el) {
     let node = el;
-    for (let depth = 0; depth < 5 && node && node !== stopAt; depth++) {
+    for (let depth = 0; depth < 5 && node; depth++) {
       let sib = node.previousSibling;
       while (sib) {
         if (sib.nodeType === 3) {
@@ -84,55 +97,83 @@
       }
       node = node.parentElement;
       if (!node || node.matches('form, body, fieldset')) break;
-      // Going up would mix in other fields' labels.
       if (node.querySelectorAll('input:not([type=hidden]):not([type=radio]):not([type=checkbox]), select, textarea').length > 1) break;
     }
     return '';
   }
 
+  const GENERIC_LABEL = /^(attach|upload|upload file|browse|choose file|select file|drop files? here|or)$/;
+
   function ownLabel(el) {
-    const doc = el.ownerDocument;
+    const root = el.getRootNode().getElementById ? el.getRootNode() : el.ownerDocument;
     const lb = el.getAttribute('aria-labelledby');
-    if (lb) { const t = byIds(lb, el.getRootNode().getElementById ? el.getRootNode() : doc); if (t) return { text: t, src: 'aria-labelledby' }; }
+    if (lb) { const t = byIds(lb, root); if (t) return { text: t, src: 'aria-labelledby' }; }
     if (el.labels && el.labels.length) {
-      for (const l of el.labels) { const t = textOf(l); if (t) return { text: t, src: 'label' }; }
+      for (const l of el.labels) {
+        const t = textOf(l) || (l.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t && !GENERIC_LABEL.test(norm(t))) return { text: t, src: 'label' };
+      }
     }
     const al = el.getAttribute('aria-label');
-    if (al && al.trim()) return { text: al.trim(), src: 'aria-label' };
+    if (al && al.trim() && !GENERIC_LABEL.test(norm(al))) return { text: al.trim(), src: 'aria-label' };
+    const group = el.closest('[role=group][aria-labelledby], [role=radiogroup][aria-labelledby]');
+    if (group) { const t = byIds(group.getAttribute('aria-labelledby'), root); if (t) return { text: t, src: 'group' }; }
     const t = nearbyText(el);
     if (t) return { text: t, src: 'nearby' };
     return { text: '', src: '' };
   }
 
-  function radioQuestion(radios) {
-    const first = radios[0];
-    const doc = first.ownerDocument;
-    const group = first.closest('[role=radiogroup]');
-    if (group) {
-      const t = byIds(group.getAttribute('aria-labelledby'), doc) || (group.getAttribute('aria-label') || '').trim();
+  function textBefore(node) {
+    let sib = node.previousSibling;
+    while (sib) {
+      if (sib.nodeType === 3 && sib.textContent.trim()) return sib.textContent.replace(/\s+/g, ' ').trim();
+      if (sib.nodeType === 1 && !sib.matches('script, style')) { if (hasControl(sib)) return ''; const t = textOf(sib); if (t) return t; }
+      sib = sib.previousSibling;
+    }
+    return '';
+  }
+
+  /** Question text for a group of related elements (radios, a Yes/No button pair). */
+  function groupQuestion(members) {
+    const first = members[0];
+    const root = first.getRootNode().getElementById ? first.getRootNode() : first.ownerDocument;
+    const group = first.closest('[role=radiogroup], [role=group]');
+    if (group && members.every((m) => group.contains(m))) {
+      const t = byIds(group.getAttribute('aria-labelledby'), root) || (group.getAttribute('aria-label') || '').trim();
       if (t) return t;
     }
     const fs = first.closest('fieldset');
-    if (fs && radios.every((r) => fs.contains(r))) {
+    if (fs && members.every((r) => fs.contains(r))) {
       const lg = fs.querySelector('legend');
       if (lg && textOf(lg)) return textOf(lg);
     }
-    // Smallest container holding all radios, then the text right before it.
     let c = first.parentElement;
-    while (c && !radios.every((r) => c.contains(r))) c = c.parentElement;
-    while (c && c.parentElement && radios.length === c.querySelectorAll('input[type=radio]').length &&
-      !c.matches('form, body') && !textBefore(c)) c = c.parentElement;
-    return c ? textBefore(c) : '';
-
-    function textBefore(node) {
-      let sib = node.previousSibling;
-      while (sib) {
-        if (sib.nodeType === 3 && sib.textContent.trim()) return sib.textContent.replace(/\s+/g, ' ').trim();
-        if (sib.nodeType === 1) { if (hasControl(sib)) return ''; const t = textOf(sib); if (t) return t; }
-        sib = sib.previousSibling;
+    while (c && !members.every((r) => c.contains(r))) c = c.parentElement;
+    for (let i = 0; c && i < 5 && !c.matches('form, body'); i++) {
+      // A <label> that isn't one of the option labels (e.g. Ashby's question title).
+      const lab = [...c.querySelectorAll('label, legend, [class*=label], [class*=title], [class*=question]')]
+        .find((l) => !members.some((m) => l.contains(m) || m.contains(l)) && !hasControl(l) && textOf(l));
+      if (lab && lab.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        if (/required/i.test(typeof lab.className === 'string' ? lab.className : '')) members.requiredHint = true;
+        return textOf(lab);
       }
-      return '';
+      const t = textBefore(c);
+      if (t) return t;
+      c = c.parentElement;
     }
+    return '';
+  }
+
+  /** Is the element holding this group's question text styled as required (e.g. class "_required_x")? */
+  function questionMarkedRequired(c) {
+    if (!c.label) return false;
+    let a = c.els[0].parentElement;
+    for (let i = 0; a && i < 4; i++, a = a.parentElement) {
+      const hit = [...a.querySelectorAll('label, legend, [class*=label], [class*=title], [class*=question]')]
+        .find((n) => /required/i.test(typeof n.className === 'string' ? n.className : '') && textOf(n) === c.label);
+      if (hit) return true;
+    }
+    return false;
   }
 
   function radioOptionText(r) {
@@ -164,34 +205,76 @@
       .map((a) => el.getAttribute(a)).filter(Boolean);
   }
 
-  /** Candidate normalized strings from an attribute, only allowing "generic" prefixes. */
   function attrCandidates(raw) {
     const toks = norm(raw).split(' ').filter((t) => t && !/^\d+$/.test(t));
     const out = [];
     for (let i = 0; i < toks.length; i++) {
-      const prefix = toks.slice(0, i);
-      if (prefix.every((t) => GENERIC_ATTR_TOKENS.has(t))) out.push(toks.slice(i).join(' '));
+      if (toks.slice(0, i).every((t) => GENERIC_ATTR_TOKENS.has(t))) out.push(toks.slice(i).join(' '));
     }
     return out;
   }
 
   function isRequired(el, labelRaw) {
-    return !!(el.required || el.getAttribute('aria-required') === 'true' || /[*✱∗⁎＊✲✳†]/.test(labelRaw || ''));
+    return !!(el.required || el.getAttribute('aria-required') === 'true' || REQ_MARK.test(labelRaw || ''));
+  }
+
+  function isCombobox(el) {
+    const role = (el.getAttribute('role') || '').toLowerCase();
+    return role === 'combobox' || ['list', 'both'].includes(el.getAttribute('aria-autocomplete')) ||
+      (['listbox', 'true'].includes(el.getAttribute('aria-haspopup')) && el.hasAttribute('aria-expanded'));
+  }
+
+  /** A plain text box that is really "type, then pick from a list" (e.g. Lever's location). */
+  function looksLikeTypeahead(el) {
+    let node = el.parentElement;
+    for (let i = 0; node && i < 2; i++, node = node.parentElement) {
+      if (node.querySelector('input[type=hidden][name^="selected" i], input[type=hidden][name$="_id" i]')) return true;
+      if ([...node.children].some((ch) => ch !== el && (ch.getAttribute('role') === 'listbox' ||
+        /(autocomplete|typeahead|suggestion|dropdown-results|search-results|results-list)/i.test(typeof ch.className === 'string' ? ch.className : '')))) return true;
+    }
+    return false;
+  }
+
+  /** Inputs that exist only for the site's code (react-select's hidden required input, etc.). */
+  function isHelperInput(el) {
+    if (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden="true"]')) return true;
+    if (el.tabIndex === -1 && el.type !== 'file') {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 2 || r.height <= 2) return true;
+    }
+    return false;
+  }
+
+  // ---------- page readiness & safety ----------
+
+  /** Wait for the page to load and stop changing, so its scripts are in control of the form. */
+  async function settle(maxMs = 5000, quietMs = 500) {
+    const deadline = Date.now() + maxMs;
+    if (document.readyState !== 'complete') {
+      await Promise.race([new Promise((r) => addEventListener('load', r, { once: true })), sleep(maxMs)]);
+    }
+    let last = Date.now();
+    const mo = new MutationObserver(() => { last = Date.now(); });
+    mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    while (Date.now() < deadline && Date.now() - last < quietMs) await sleep(100);
+    mo.disconnect();
+  }
+
+  function blockSubmits() {
+    const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    window.addEventListener('submit', stop, true);
+    return () => window.removeEventListener('submit', stop, true);
   }
 
   // ---------- classification ----------
 
   function matchesAny(res, s) { return !!s && res.some((r) => r.test(s)); }
 
-  /**
-   * Decide which profile key (if any) a control should get.
-   * Returns { key } or { status, reason }.
-   */
   function classify(ctrl) {
     const { el, kind, label, placeholder } = ctrl;
     const labelFull = norm(label);
     const labelCore = normCore(label);
-    const attrs = attrStrings(el);
+    const attrs = kind === 'buttons' ? [] : attrStrings(el);
     const attrNorm = attrs.map(norm).join(' ');
     const everything = [labelFull, norm(placeholder), attrNorm].join(' | ');
 
@@ -199,44 +282,37 @@
       return { status: 'policy', reason: 'Sensitive question — left for you to answer.' };
     }
 
-    // Yes/no questions (selects and radio groups only).
-    if (kind === 'radio' || kind === 'select') {
-      const yn = F.FIELDS.filter((f) => f.kind === 'yesno' &&
-        matchesAny(f.question, labelFull) && !matchesAny(f.not || [], labelFull));
-      if (yn.length > 1) return { status: 'warn', reason: 'Matches several eligibility questions — please answer yourself.' };
-      if (yn.length === 1) return { key: yn[0].key, via: 'question' };
-      if (kind === 'radio') return { status: 'unknown' };
+    // Yes/no questions
+    const yn = F.FIELDS.filter((f) => f.kind === 'yesno' && matchesAny(f.question, labelFull) && !matchesAny(f.not || [], labelFull));
+    if (yn.length > 1) return { status: 'warn', reason: 'Matches several eligibility questions — please answer yourself.' };
+    if (yn.length === 1) {
+      if (['radio', 'select', 'combo', 'buttons'].includes(kind)) return { key: yn[0].key, via: 'question' };
+      return { status: 'warn', reason: `Free-text answer to "${yn[0].title}" — please answer yourself.` };
     }
+    if (kind === 'radio' || kind === 'buttons') return { status: 'unknown' };
 
     if (kind === 'file') {
-      const t = [labelFull, attrNorm, norm(el.getAttribute('accept'))].join(' ');
-      if (/\bcover\b|\btranscript|\bportfolio|\bwriting sample|\bphoto|\bheadshot|\bcertificat/.test(t)) return { status: 'unknown' };
-      if (/\b(resume|cv|curriculum vitae)\b/.test(t)) return { key: 'resume', via: 'label' };
+      const t = [labelFull, attrNorm].join(' ');
+      if (/\bcover\b|\btranscript|\bportfolio|\bwriting sample|\bphoto|\bheadshot|\bcertificat|\bautofill\b/.test(t)) return { status: 'unknown' };
+      if (/\b(resume|cv|curriculum vitae)\b/.test(t)) return { key: 'resume', via: 'label', strong: ['label', 'aria-labelledby', 'aria-label', 'group'].includes(ctrl.labelSrc) };
       return { status: 'unknown' };
     }
 
-    const found = new Map(); // key -> best score
+    const found = new Map();
     const add = (key, score) => { if (!found.has(key) || found.get(key) < score) found.set(key, score); };
 
-    // 1. autocomplete
     const acTokens = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(Boolean);
     const ac = acTokens[acTokens.length - 1];
     if (ac && ac !== 'on' && ac !== 'off') {
       for (const f of F.FIELDS) if (f.ac && f.ac.includes(ac)) add(f.key, 100);
     }
-    // 2. label (anchored)
-    let labelMatched = false;
     for (const f of F.FIELDS) {
-      if (f.kind !== 'text') continue;
-      if (matchesAny(f.label || [], labelCore)) { add(f.key, 80); labelMatched = true; }
+      if (f.kind === 'text' && matchesAny(f.label || [], labelCore)) add(f.key, 80);
     }
-    // 3. placeholder, only when there is no label
     if (!labelCore && placeholder) {
       for (const f of F.FIELDS) if (f.kind === 'text' && matchesAny(f.label || [], normCore(placeholder))) add(f.key, 70);
     }
-    // 4. name / id attributes — only when there is no visible label. A visible label is what the
-    //    applicant reads, so it is the authority; developer ids are often stale (Workday names its
-    //    "State" dropdown "countryRegion").
+    // name / id attributes only when there is no visible label: the label is what the applicant reads.
     if (!labelCore) {
       for (const raw of attrs) {
         for (const cand of attrCandidates(raw)) {
@@ -244,8 +320,6 @@
         }
       }
     }
-    // (An input's type alone — e.g. an unlabeled type="email" box — is never enough: it could be
-    //  a manager's or a reference's address.)
     const type = (el.getAttribute('type') || '').toLowerCase();
 
     if (found.size === 0) return { status: 'unknown' };
@@ -255,14 +329,12 @@
     }
     const key = [...found.keys()][0];
 
-    // Fields about other people.
     if (F.PERSONAL_KEYS.has(key)) {
       const ctx = norm(sectionContext(el));
       if (F.OTHER_PERSON_CONTEXT.test(ctx) || F.OTHER_PERSON_CONTEXT.test(everything)) {
         return { status: 'skip', reason: 'Looks like this is about someone else (a reference, emergency contact, or past employer).' };
       }
     }
-    // Type sanity.
     if (type === 'email' && key !== 'email') return { status: 'warn', reason: 'Email-type box with a non-email label — please check.' };
     if (key === 'email' && kind === 'text' && type && !['email', 'text', ''].includes(type)) return { status: 'unknown' };
     return { key, via: 'match', score: found.get(key) };
@@ -279,7 +351,7 @@
   function isPlaceholderOption(opt) {
     if (!opt) return true;
     const t = norm(opt.text);
-    return opt.value === '' || !t || /^(select|choose|please|pick|none selected|\-+)/.test(t) || t === 'select one';
+    return opt.value === '' || !t || /^(select|choose|please|pick|none selected)/.test(t) || /^-+$/.test(opt.text.trim());
   }
 
   function yesNoOf(text) {
@@ -289,31 +361,57 @@
     return null;
   }
 
-  function countryGuard(key, question, profile) {
-    if (key !== 'workAuthorized' && key !== 'needsSponsorship') return null;
-    const mentioned = F.countriesMentioned(norm(question));
-    if (!mentioned.length) return null;
-    const mine = String(profile.authCountries || '').split(/[,;\n]/).map(F.canonicalCountry).filter(Boolean);
-    if (!mine.length) return 'Question is about a specific country; set "Countries this applies to" in your profile.';
-    if (mentioned.some((c) => !mine.includes(c))) return `Question mentions ${mentioned.join(', ')}, which isn't in your profile's country list.`;
-    return null;
+  function myCountries(profile) {
+    return String(profile.authCountries || '').split(/[,;\n]/).map(F.canonicalCountry).filter(Boolean);
   }
 
-  function pickSelectOption(sel, key, value) {
-    const opts = [...sel.options].filter((o) => !o.disabled && !isPlaceholderOption(o));
+  /**
+   * Work-authorization / sponsorship answers are only true for particular countries.
+   * Returns a reason to NOT answer, or null if the profile answer applies to this question.
+   */
+  function countryGuard(key, question, profile) {
+    if (key !== 'workAuthorized' && key !== 'needsSponsorship') return null;
+    const q = norm(question);
+    const mine = myCountries(profile);
+    if (!mine.length) return 'Depends on the country — add "Countries the eligibility answers apply to" in your profile.';
+    const mentioned = F.countriesMentioned(q);
+    if (mentioned.length) {
+      if (mentioned.some((c) => !mine.includes(c))) return `Asks about ${mentioned.join(', ')}, which isn't in your profile's country list — please answer.`;
+      return null;
+    }
+    // "...remain in your current location" / "...where you currently live": about where the applicant lives.
+    if (/\b(your current (location|country)|where you (currently )?(live|reside|are (currently )?(located|based))|country of residence)\b/.test(q)) {
+      if (profile.country && mine.includes(F.canonicalCountry(profile.country))) return null;
+      return 'Asks about where you live; set your Country in the profile (and include it in your eligibility countries).';
+    }
+    // "...in the country of this job" (or no place at all): depends on the job's location.
+    if (String(profile.authOnlyApplyHere || '').toLowerCase() === 'yes') return null;
+    return `Depends on where this job is. Your profile's answer covers ${mine.join(', ')} — answer it yourself, or tick "I only apply to jobs in these countries" in your profile.`;
+  }
+
+  /** Choose exactly one option text for a profile value. `texts` are the visible option labels. */
+  function pickOption(texts, key, value, profile) {
     let hits;
     if (F.byKey[key].kind === 'yesno') {
-      hits = opts.filter((o) => yesNoOf(o.text) === value);
+      hits = texts.map((t, i) => [t, i]).filter(([t]) => yesNoOf(t) === value);
     } else {
       const aliases = new Set(F.aliasesFor(key, value));
-      hits = opts.filter((o) => aliases.has(norm(o.text)) || aliases.has(norm(o.value)));
-      if (!hits.length && (key === 'country' || key === 'state')) {
-        // e.g. option "United States (+1)" is NOT accepted — only exact alias matches.
-      }
+      hits = texts.map((t, i) => [t, i]).filter(([t]) => {
+        if (aliases.has(norm(t))) return true;
+        if (key === 'country') {
+          // Phone-style country lists: "United States +1" / "United States (+1)".
+          const m = t.match(/\(?\+\s?(\d{1,4})\)?\s*$/);
+          if (!m) return false;
+          if (!aliases.has(norm(t.slice(0, m.index)))) return false;
+          const phone = String(profile.phone || '').trim();
+          return !phone.startsWith('+') || digits(phone).startsWith(m[1]);
+        }
+        return false;
+      });
     }
-    if (hits.length === 1) return { opt: hits[0] };
+    if (hits.length === 1) return { index: hits[0][1], text: hits[0][0] };
     if (hits.length > 1) return { reason: `Several options match "${value}" — please choose.` };
-    return { reason: `No option matching "${value}" — please choose.` };
+    return { reason: `No option exactly matching "${value}" — please choose.` };
   }
 
   function valuesEqual(key, actual, intended) {
@@ -327,13 +425,16 @@
 
   // ---------- writing ----------
 
-  function setNativeValue(el, value) {
+  function rawSet(el, value) {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
       : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+  }
+
+  function setNativeValue(el, value) {
     try { el.focus({ preventScroll: true }); } catch (_) {}
     el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }));
-    setter.call(el, value);
+    rawSet(el, value);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
     el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -341,11 +442,130 @@
     el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
   }
 
+  function key(el, k, code) {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true }));
+  }
+
+  function clickLikeUser(el) {
+    const o = { bubbles: true, cancelable: true, button: 0, view: window };
+    el.dispatchEvent(new PointerEvent('pointerdown', o));
+    el.dispatchEvent(new MouseEvent('mousedown', o));
+    el.dispatchEvent(new PointerEvent('pointerup', o));
+    el.dispatchEvent(new MouseEvent('mouseup', o));
+    el.click();
+  }
+
   function b64ToBytes(b64) {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes;
+  }
+
+  // ---------- custom dropdowns (react-select & co.) ----------
+
+  const CONTROL_SEL = 'input:not([type=hidden]), select, textarea, [role=combobox]';
+
+  /** The dropdown's own box: the largest ancestor holding only this control and not its label. */
+  function comboContainer(el) {
+    const labels = [...(el.labels || [])];
+    const lb = el.getAttribute('aria-labelledby');
+    if (lb) lb.split(/\s+/).forEach((id) => { const n = document.getElementById(id); if (n) labels.push(n); });
+    let best = el;
+    for (let a = el.parentElement, i = 0; a && i < 8 && !a.matches('form, body'); a = a.parentElement, i++) {
+      if (a.querySelectorAll(CONTROL_SEL).length > 1 || labels.some((l) => a.contains(l))) break;
+      best = a;
+    }
+    return best;
+  }
+
+  /** Visible text of the box, without screen-reader-only announcements ("option No, selected"). */
+  function shownText(node) {
+    if (!node) return '';
+    let out = '';
+    const walk = (n) => {
+      if (n.nodeType === 3) { out += n.textContent; return; }
+      if (n.nodeType !== 1) return;
+      if (n.matches('input, select, textarea, script, style, svg, [aria-live], [role=log], [role=status], [role=listbox], [role=option], [aria-hidden="true"]')) return;
+      const st = getComputedStyle(n);
+      if (st.display === 'none' || st.visibility === 'hidden') return;
+      const r = n.getBoundingClientRect();
+      if (r.width <= 1 && r.height <= 1) return; // visually-hidden helper text
+      for (const c of n.childNodes) walk(c);
+      out += ' ';
+    };
+    walk(node);
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  function comboShownValue(c) {
+    let t = shownText(comboContainer(c.el));
+    // A label or placeholder drawn inside the box is not a chosen value.
+    for (const lab of [c.label, c.placeholder]) if (lab && lab.trim()) t = t.split(lab.replace(/[*✱∗⁎＊✲✳†]/g, '').trim()).join(' ');
+    t = t.replace(/[*✱∗⁎＊✲✳†]/g, ' ').replace(/\s+/g, ' ').trim();
+    return t.replace(/^(select|choose|search|type|start typing)\b.*$/i, '').replace(/^[*✱∗⁎＊✲✳†\s]+$/, '').trim();
+  }
+
+  /** Options that belong to THIS dropdown: its aria-controls list, else options that appeared when it opened. */
+  function visibleOptions(el, before) {
+    const root = el.getRootNode().getElementById ? el.getRootNode() : document;
+    const ids = (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').split(/\s+/).filter(Boolean);
+    const scope = ids.map((id) => root.getElementById(id)).filter(Boolean);
+    let opts = scope.flatMap((s) => [...s.querySelectorAll('[role=option]')]);
+    if (!opts.length) opts = [...document.querySelectorAll('[role=option]')].filter((o) => !before.has(o));
+    return opts.filter((o) => isVisible(o) && o.getAttribute('aria-disabled') !== 'true');
+  }
+
+  async function waitFor(fn, ms) {
+    const end = Date.now() + ms;
+    for (;;) { const v = fn(); if (v || Date.now() > end) return v; await sleep(80); }
+  }
+
+  async function fillCombo(c, k, value, profile) {
+    const el = c.el;
+    const close = () => { key(el, 'Escape', 27); try { el.blur(); } catch (_) {} };
+    const before = new Set([...document.querySelectorAll('[role=option]')].filter(isVisible));
+    try { el.focus({ preventScroll: true }); } catch (_) {}
+    clickLikeUser(el);
+    key(el, 'ArrowDown', 40);
+    let opts = await waitFor(() => { const o = visibleOptions(el, before); return o.length ? o : null; }, 1500);
+    let typed = false;
+    if (!opts && F.byKey[k].kind !== 'yesno') {
+      // Search-style dropdown: type the value and see if an exact option appears.
+      typed = true;
+      rawSet(el, value);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
+      opts = await waitFor(() => { const o = visibleOptions(el, before); return o.length ? o : null; }, 3000);
+    }
+    const undoTyping = () => { if (typed) { rawSet(el, ''); el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' })); } };
+    if (!opts) { undoTyping(); close(); return { reason: `Couldn't open the options list — please choose "${value}" yourself.` }; }
+    const pick = pickOption(opts.map((o) => textOf(o) || o.textContent.trim()), k, value, profile);
+    if (pick.index == null) { undoTyping(); close(); return { reason: pick.reason }; }
+    const target = opts[pick.index];
+    clickLikeUser(target);
+    await sleep(250);
+    if (el.getAttribute('aria-expanded') === 'true') close();
+    return { text: pick.text };
+  }
+
+  // ---------- Yes/No button pairs (Ashby & co.) ----------
+
+  function buttonPairs(doc) {
+    const btns = [...doc.querySelectorAll('button, [role=button]')].filter((b) => yesNoOf(textOf(b) || b.textContent) && /^(yes|no)$/.test(norm(b.textContent)) && isVisible(b));
+    const byParent = new Map();
+    for (const b of btns) { const p = b.parentElement; if (!byParent.has(p)) byParent.set(p, []); byParent.get(p).push(b); }
+    const out = [];
+    for (const [p, list] of byParent) {
+      const all = [...p.querySelectorAll('button, [role=button]')];
+      if (list.length === 2 && all.length === 2 && new Set(list.map((b) => norm(b.textContent))).size === 2) out.push(list);
+    }
+    return out;
+  }
+
+  function pairSelected(btns) {
+    const sel = btns.filter((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true' ||
+      b.getAttribute('data-state') === 'on' || /(^|[\s_-])(active|selected|checked|isSelected|is-selected)([\s_-]|$)/i.test(b.className || ''));
+    return sel.length === 1 ? sel[0] : null;
   }
 
   // ---------- main ----------
@@ -362,29 +582,38 @@
       const type = (el.getAttribute('type') || '').toLowerCase();
       if (tag === 'input' && type === 'radio') {
         if (!isVisible(el) && !(el.labels && [...el.labels].some(isVisible))) continue;
-        const gk = (el.form ? 'f' : 'd') + ':' + (el.name || ('__' + (el.closest('fieldset,[role=radiogroup]') || el.parentElement).tagName + Math.random()));
+        const gk = (el.form ? 'f' : 'd') + ':' + (el.name || ('__' + Math.random()));
         if (!radioGroups.has(gk)) radioGroups.set(gk, []);
         radioGroups.get(gk).push(el);
         continue;
       }
       if (tag === 'input' && type === 'file') { controls.push({ el, kind: 'file' }); continue; }
-      if (el.readOnly) continue;
-      if (!isVisible(el)) continue;
+      if (el.readOnly && !isCombobox(el)) continue;
+      if (!isVisible(el) || isHelperInput(el)) continue;
       if (tag === 'select') controls.push({ el, kind: 'select' });
       else if (tag === 'textarea') controls.push({ el, kind: 'textarea' });
-      else if (tag === 'input' && TEXT_TYPES.has(type)) controls.push({ el, kind: 'text' });
+      else if (tag === 'input' && TEXT_TYPES.has(type)) controls.push({ el, kind: isCombobox(el) ? 'combo' : 'text' });
     }
     for (const radios of radioGroups.values()) controls.push({ el: radios[0], els: radios, kind: 'radio' });
+    for (const btns of buttonPairs(doc)) controls.push({ el: btns[0], els: btns, kind: 'buttons' });
     controls.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     for (const c of controls) {
-      if (c.kind === 'radio') { c.label = radioQuestion(c.els); c.placeholder = ''; }
+      if (c.kind === 'radio' || c.kind === 'buttons') { c.label = groupQuestion(c.els); c.placeholder = ''; c.labelSrc = 'group'; }
       else {
         const l = ownLabel(c.el);
+        c.labelEl = c.el.labels && c.el.labels[0];
         c.label = l.text;
         c.labelSrc = l.src;
         c.placeholder = c.el.getAttribute('placeholder') || '';
       }
-      c.required = c.kind === 'radio' ? c.els.some((r) => r.required) || /[*✱∗⁎＊✲✳†]/.test(c.label) : isRequired(c.el, c.label);
+      if (c.kind === 'radio' || c.kind === 'buttons') {
+        // Required can be marked by an asterisk, the inputs, or a "required" style on the question label.
+        const box = c.els[0].parentElement && c.els[0].parentElement.parentElement;
+        c.required = c.els.some((r) => r.required || r.getAttribute('aria-required') === 'true') || REQ_MARK.test(c.label) ||
+          !!c.els.requiredHint || !!(box && box.querySelector('[required], [aria-required="true"]')) || questionMarkedRequired(c);
+      } else {
+        c.required = isRequired(c.el, c.label) || /required/i.test(c.labelEl && typeof c.labelEl.className === 'string' ? c.labelEl.className : '');
+      }
       c.display = (c.label || c.placeholder || c.el.getAttribute('name') || '(unlabeled field)')
         .replace(/[*✱∗⁎＊✲✳†]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
     }
@@ -393,139 +622,213 @@
 
   function isEmpty(c) {
     if (c.kind === 'radio') return !c.els.some((r) => r.checked);
+    if (c.kind === 'buttons') return !pairSelected(c.els);
     if (c.kind === 'select') return c.el.selectedIndex < 0 || isPlaceholderOption(c.el.options[c.el.selectedIndex]);
     if (c.kind === 'file') return !(c.el.files && c.el.files.length);
+    if (c.kind === 'combo') return !c.el.value.trim() && !comboShownValue(c);
     return !c.el.value.trim();
+  }
+
+  function currentText(c) {
+    if (c.kind === 'select') return c.el.options[c.el.selectedIndex].text;
+    if (c.kind === 'radio') return radioOptionText(c.els.find((r) => r.checked));
+    if (c.kind === 'buttons') return textOf(pairSelected(c.els));
+    if (c.kind === 'combo') return comboShownValue(c) || c.el.value;
+    return c.el.value;
+  }
+
+  /** The area of the page that belongs to this upload box (used to see the site show the file name). */
+  function uploadArea(el) {
+    const g = el.closest('[role=group], fieldset, li, [class*=field], [class*=upload]');
+    if (g && g.querySelectorAll('input[type=file]').length === 1) return g;
+    let n = el.parentElement;
+    for (let i = 0; n && i < 4; i++) {
+      if (n.parentElement && n.parentElement.querySelectorAll('input[type=file]').length > 1) return n;
+      n = n.parentElement;
+    }
+    return n || el.parentElement;
+  }
+
+  function fileShown(c, name) {
+    if (isVisible(c.el) && c.el.files && c.el.files[0] && c.el.files[0].name === name) return true; // native box shows it
+    const area = c.area && c.area.isConnected ? c.area : null;
+    if (!area) return false;
+    const shown = norm(area.innerText || '');
+    const base = norm(name.replace(/\.[a-z0-9]+$/i, ''));
+    return shown.includes(base);
+  }
+
+  async function attachResume(c, resumeFile) {
+    c.area = uploadArea(c.el);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const el = c.el.isConnected ? c.el : null;
+      if (!el) break;
+      const file = new File([b64ToBytes(resumeFile.data)], resumeFile.name, { type: resumeFile.type || 'application/pdf' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      el.files = dt.files;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      if (await waitFor(() => fileShown(c, resumeFile.name), 2500)) return true;
+    }
+    return fileShown(c, resumeFile.name);
   }
 
   async function run(profile, resumeFile, opts = {}) {
     clearUi();
-    const doc = document;
-    const controls = gatherControls(doc);
-    const items = [];
-    const usedKeys = new Map();
-    const push = (c, status, message, extra = {}) => items.push({ ctrl: c, status, message, title: c.display, required: c.required, ...extra });
+    const unblock = blockSubmits();
+    try {
+      if (opts.settle !== false) await settle(opts.settleMs || 5000);
+      const items = [];
+      const usedKeys = new Map();
+      const push = (c, status, message, extra = {}) => items.push({ ctrl: c, status, message, title: c.display, required: c.required, ...extra });
 
-    for (const c of controls) {
-      const cls = classify(c);
-      if (!cls.key) {
-        if (cls.status === 'unknown') {
-          if (c.required && isEmpty(c)) push(c, 'warn', 'Required — not in your profile, please fill in.');
+      // ---- 1. resume upload first: some sites (Lever, Ashby) read it and fill fields themselves ----
+      let controls = gatherControls(document);
+      const resumeBoxes = controls.map((c) => [c, c.kind === 'file' ? classify(c) : {}]).filter(([, cls]) => cls.key === 'resume');
+      resumeBoxes.sort((a, b) => (b[1].strong ? 1 : 0) - (a[1].strong ? 1 : 0));
+      const handledFiles = new Set();
+      if (resumeBoxes.length) {
+        const [c] = resumeBoxes[0];
+        handledFiles.add(c.el);
+        resumeBoxes.slice(1).forEach(([o]) => handledFiles.add(o.el));
+        if (!resumeFile || !resumeFile.data) push(c, 'warn', 'Resume upload — no resume file saved in your profile.');
+        else if (!isEmpty(c)) push(c, 'skip', 'A file is already attached — left unchanged.');
+        else if (await attachResume(c, resumeFile)) push(c, 'filled', `Attached ${resumeFile.name}`, { key: 'resume', confirmed: true });
+        else push(c, 'warn', `Couldn't confirm the site accepted your resume — please attach ${resumeFile.name} yourself.`);
+        usedKeys.set('resume', c);
+        if (opts.settle !== false) await settle(6000, 800); // let the site finish reading the resume
+        controls = gatherControls(document);
+      }
+
+      // ---- 2. everything else ----
+      for (const c of controls) {
+        if (c.kind === 'file' && [...handledFiles].includes(c.el)) continue;
+        const cls = classify(c);
+        if (!cls.key) {
+          if (cls.status === 'unknown') {
+            if (c.required && isEmpty(c)) push(c, 'warn', 'Required — not something your profile covers, please fill in.');
+            continue;
+          }
+          push(c, cls.status, cls.reason);
           continue;
         }
-        push(c, cls.status, cls.reason);
-        continue;
-      }
-      const key = cls.key;
-      const def = F.byKey[key];
-      c.key = key;
-
-      // One field per key, except keys like email ("confirm email").
-      if (!def.multi && usedKeys.has(key)) {
-        push(c, 'warn', `Also looks like "${def.title}", which was already filled above — please check this one yourself.`);
-        continue;
-      }
-
-      // Resume upload
-      if (key === 'resume') {
-        if (!resumeFile || !resumeFile.data) { push(c, 'warn', 'Resume upload — no resume file saved in your profile.'); continue; }
-        if (!isEmpty(c)) { push(c, 'skip', 'A file is already attached — left unchanged.'); usedKeys.set(key, c); continue; }
-        try {
-          const file = new File([b64ToBytes(resumeFile.data)], resumeFile.name, { type: resumeFile.type || 'application/pdf' });
-          const dt = new DataTransfer();
-          dt.items.add(file);
-          c.el.files = dt.files;
-          c.el.dispatchEvent(new Event('input', { bubbles: true }));
-          c.el.dispatchEvent(new Event('change', { bubbles: true }));
-          usedKeys.set(key, c);
-          push(c, 'filled', `Attached ${resumeFile.name}`, { key, intended: resumeFile.name });
-        } catch (e) {
-          push(c, 'warn', 'Could not attach the resume here — please upload it manually.');
-        }
-        continue;
-      }
-
-      let value;
-      if (def.kind === 'yesno') {
-        value = String(profile[key] || '').toLowerCase();
-        if (value !== 'yes' && value !== 'no') { push(c, 'warn', `"${def.title}" isn't answered in your profile.`); continue; }
-        const guard = countryGuard(key, c.label, profile);
-        if (guard) { push(c, 'warn', guard); continue; }
-      } else {
-        value = profileValue(profile, key);
-        if (!value) {
-          if (c.required && isEmpty(c)) push(c, 'warn', `Required — "${def.title}" is empty in your profile.`);
+        const k = cls.key;
+        const def = F.byKey[k];
+        c.key = k;
+        if (k === 'resume') { push(c, 'skip', 'Another resume box on this page was used.'); continue; }
+        if (!def.multi && usedKeys.has(k)) {
+          push(c, 'warn', `Also looks like "${def.title}", which was already filled above — please check this one yourself.`);
           continue;
         }
-      }
 
-      if (!isEmpty(c)) {
-        const cur = c.kind === 'select' ? c.el.options[c.el.selectedIndex].text
-          : c.kind === 'radio' ? radioOptionText(c.els.find((r) => r.checked)) : c.el.value;
-        const same = def.kind === 'yesno' ? yesNoOf(cur) === value : valuesEqual(key, cur, value);
-        usedKeys.set(key, c);
-        if (same) push(c, 'filled', `Already correct: ${cur}`, { key, already: true });
-        else push(c, 'skip', `Already had "${cur}" — left unchanged (your profile says "${value}").`);
-        continue;
-      }
-
-      if (c.kind === 'text' || c.kind === 'textarea') {
-        const el = c.el;
-        const role = (el.getAttribute('role') || '').toLowerCase();
-        if (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox') {
-          push(c, 'warn', `Search-as-you-type field — type "${value}" and pick from the list.`); continue;
+        let value;
+        if (def.kind === 'yesno') {
+          value = String(profile[k] || '').toLowerCase();
+          if (value !== 'yes' && value !== 'no') { push(c, 'warn', `"${def.title}" isn't answered in your profile.`); continue; }
+          const g = countryGuard(k, c.label, profile);
+          if (g) { push(c, 'warn', g); continue; }
+        } else {
+          value = profileValue(profile, k);
+          if (!value) {
+            if (c.required && isEmpty(c)) push(c, 'warn', `Required — "${def.title}" is empty in your profile.`);
+            continue;
+          }
         }
-        if (def.kind === 'yesno') { push(c, 'warn', `Free-text answer to "${def.title}" — please answer yourself.`); continue; }
-        if (el.maxLength > 0 && value.length > el.maxLength) { push(c, 'warn', `Your value is longer than this box allows (${el.maxLength} chars).`); continue; }
-        const type = (el.getAttribute('type') || '').toLowerCase();
-        if (type === 'number' && !/^-?\d+(\.\d+)?$/.test(value)) { push(c, 'warn', 'Numbers-only box — please fill in.'); continue; }
-        if (type === 'url' && !/^https?:\/\//i.test(value)) value = 'https://' + value;
-        c.prev = el.value;
-        setNativeValue(el, value);
-        usedKeys.set(key, c);
-        push(c, 'filled', value, { key, intended: value });
-      } else if (c.kind === 'select') {
-        const pick = pickSelectOption(c.el, key, value);
-        if (!pick.opt) { push(c, 'warn', pick.reason); continue; }
-        c.prev = c.el.value;
-        setNativeValue(c.el, pick.opt.value);
-        usedKeys.set(key, c);
-        push(c, 'filled', pick.opt.text.trim(), { key, intended: pick.opt.value, option: pick.opt });
-      } else if (c.kind === 'radio') {
-        const hits = c.els.filter((r) => yesNoOf(radioOptionText(r)) === value);
-        if (hits.length !== 1) { push(c, 'warn', hits.length ? 'Several options match — please choose.' : 'Couldn\'t find a clear Yes/No option — please choose.'); continue; }
-        hits[0].click();
-        if (!hits[0].checked) { hits[0].checked = true; hits[0].dispatchEvent(new Event('change', { bubbles: true })); }
-        usedKeys.set(key, c);
-        push(c, 'filled', radioOptionText(hits[0]), { key, intended: hits[0] });
+
+        if (!isEmpty(c)) {
+          const cur = currentText(c);
+          const same = def.kind === 'yesno' ? yesNoOf(cur) === value : valuesEqual(k, cur, value) ||
+            (c.kind !== 'text' && c.kind !== 'textarea' && F.aliasesFor(k, value).includes(norm(cur)));
+          usedKeys.set(k, c);
+          if (same) push(c, 'filled', `Already correct: ${cur}`, { key: k, already: true });
+          else push(c, 'skip', `Already had "${cur}" — left unchanged (your profile says "${value}").`);
+          continue;
+        }
+
+        if (c.kind === 'text' || c.kind === 'textarea') {
+          const el = c.el;
+          if (looksLikeTypeahead(el)) { push(c, 'warn', `Search-as-you-type field — type "${value}" and pick from the list.`); continue; }
+          if (el.maxLength > 0 && value.length > el.maxLength) { push(c, 'warn', `Your value is longer than this box allows (${el.maxLength} chars).`); continue; }
+          const type = (el.getAttribute('type') || '').toLowerCase();
+          if (type === 'number' && !/^-?\d+(\.\d+)?$/.test(value)) { push(c, 'warn', 'Numbers-only box — please fill in.'); continue; }
+          if (type === 'url' && !/^https?:\/\//i.test(value)) value = 'https://' + value;
+          c.prev = el.value;
+          setNativeValue(el, value);
+          usedKeys.set(k, c);
+          push(c, 'filled', value, { key: k, intended: value });
+        } else if (c.kind === 'select') {
+          const opts2 = [...c.el.options].filter((o) => !o.disabled && !isPlaceholderOption(o));
+          const pick = pickOption(opts2.map((o) => o.text.trim()), k, value, profile);
+          if (pick.index == null) { push(c, 'warn', pick.reason); continue; }
+          const opt = opts2[pick.index];
+          c.prev = c.el.value;
+          setNativeValue(c.el, opt.value);
+          usedKeys.set(k, c);
+          push(c, 'filled', opt.text.trim(), { key: k, intended: opt.value });
+        } else if (c.kind === 'combo') {
+          const r = await fillCombo(c, k, value, profile);
+          if (!r.text) { push(c, 'warn', r.reason); continue; }
+          usedKeys.set(k, c);
+          push(c, 'filled', r.text, { key: k, intended: r.text });
+        } else if (c.kind === 'radio' || c.kind === 'buttons') {
+          const texts = c.kind === 'radio' ? c.els.map(radioOptionText) : c.els.map((b) => textOf(b) || b.textContent);
+          const pick = pickOption(texts, k, value, profile);
+          if (pick.index == null) { push(c, 'warn', pick.reason); continue; }
+          const target = c.els[pick.index];
+          if (c.kind === 'radio') {
+            target.click();
+            if (!target.checked) { target.checked = true; target.dispatchEvent(new Event('change', { bubbles: true })); }
+          } else {
+            clickLikeUser(target);
+          }
+          usedKeys.set(k, c);
+          push(c, 'filled', pick.text, { key: k, intended: target });
+        }
       }
-    }
 
-    // ---- verification pass: let frameworks re-render, then re-read every value ----
-    await new Promise((r) => setTimeout(r, opts.verifyDelay ?? 400));
-    for (const it of items) {
-      if (it.status !== 'filled' || it.already) continue;
-      const c = it.ctrl;
-      let ok = false, actual = '';
-      if (c.kind === 'radio') { ok = it.intended.checked && it.intended.isConnected; actual = ok ? 'selected' : 'not selected'; }
-      else if (c.kind === 'select') { actual = c.el.selectedIndex >= 0 ? c.el.options[c.el.selectedIndex].text : ''; ok = c.el.value === it.intended; }
-      else if (c.kind === 'file') { ok = !!(c.el.files && c.el.files.length && c.el.files[0].name === it.intended); actual = ok ? 'attached' : 'missing'; }
-      else { actual = c.el.value; ok = c.el.isConnected && valuesEqual(it.key, actual, it.intended); }
-      if (!ok) {
-        it.status = 'warn';
-        it.message = `The page didn't accept the value (now shows "${actual}") — please check.`;
+      // ---- 3. verification: let the page re-render, then re-read every value ----
+      await sleep(opts.verifyDelay ?? 600);
+      for (const it of items) {
+        if (it.status !== 'filled' || it.already) continue;
+        const c = it.ctrl;
+        let ok = false, actual = '';
+        if (c.kind === 'file') { ok = fileShown(c, it.message.replace(/^Attached /, '')); actual = ok ? 'attached' : 'not shown'; }
+        else if (c.kind === 'radio') { ok = it.intended.checked && it.intended.isConnected; actual = ok ? 'selected' : 'not selected'; }
+        else if (c.kind === 'buttons') {
+          const sel = pairSelected(c.els);
+          // Some button groups don't expose which is selected; then we can't confirm it.
+          ok = sel === it.intended; actual = sel ? textOf(sel) : 'nothing visibly selected';
+        } else if (c.kind === 'select') { actual = c.el.selectedIndex >= 0 ? c.el.options[c.el.selectedIndex].text : ''; ok = c.el.value === it.intended; }
+        else if (c.kind === 'combo') {
+          // Some boxes show only part of the chosen option (a phone-code picker shows "+1" for "United States +1").
+          actual = comboShownValue(c);
+          const a = norm(actual), want = norm(it.intended);
+          ok = !!a && (a === want || a.startsWith(want) || (` ${want} `).includes(` ${a} `));
+        }
+        else { actual = c.el.value; ok = c.el.isConnected && valuesEqual(it.key, actual, it.intended); }
+        if (!ok) {
+          it.status = 'warn';
+          it.message = c.kind === 'buttons'
+            ? `Clicked "${textOf(it.intended)}" but couldn't confirm the page registered it — please check.`
+            : `The page didn't keep the value (now shows "${actual}") — please check.`;
+        }
       }
-    }
 
-    // ---- anything required and still empty that we didn't already report ----
-    const reported = new Set(items.map((i) => i.ctrl));
-    for (const c of controls) {
-      if (!reported.has(c) && c.required && isEmpty(c)) items.push({ ctrl: c, status: 'warn', title: c.display, message: 'Required and still empty.', required: true });
-    }
+      const reported = new Set(items.map((i) => i.ctrl));
+      for (const c of gatherControls(document)) {
+        if ([...reported].some((r) => r.el === c.el)) continue;
+        if (c.required && isEmpty(c) && !(c.kind === 'file' && handledFiles.has(c.el))) {
+          items.push({ ctrl: c, status: 'warn', title: c.display, message: 'Required and still empty.', required: true });
+        }
+      }
 
-    lastRun = items;
-    if (opts.ui !== false) renderPanel(items);
-    return summarize(items);
+      lastRun = items;
+      if (opts.ui !== false) renderPanel(items);
+      return summarize(items);
+    } finally {
+      unblock();
+    }
   }
 
   function summarize(items) {
@@ -546,8 +849,9 @@
       if (it.status !== 'filled' || it.already) continue;
       const c = it.ctrl;
       if (c.kind === 'radio') { it.intended.checked = false; it.intended.dispatchEvent(new Event('change', { bubbles: true })); }
-      else if (c.kind === 'file') { c.el.files = new DataTransfer().files; c.el.dispatchEvent(new Event('change', { bubbles: true })); }
-      else setNativeValue(c.el, c.prev || '');
+      else if (c.kind === 'file') { if (c.el.isConnected) { c.el.files = new DataTransfer().files; c.el.dispatchEvent(new Event('change', { bubbles: true })); } }
+      else if (c.kind === 'text' || c.kind === 'textarea' || c.kind === 'select') setNativeValue(c.el, c.prev || '');
+      else continue; // custom dropdowns / button answers: can't be reliably cleared, leave as chosen
       n++;
     }
     clearUi();
@@ -558,11 +862,13 @@
   // ---------- UI ----------
 
   const outlined = [];
-  function outline(el, color) {
-    let target = el;
-    if (el.type === 'file' && !isVisible(el)) target = el.closest('div, fieldset, li') || el.parentElement;
-    if (el.type === 'radio') target = el.closest('fieldset, [role=radiogroup]') || (el.labels && el.labels[0]) || el;
-    if (!target) return;
+  function outline(c, color) {
+    let target = c.el;
+    if (c.kind === 'file') target = (c.area && c.area.isConnected) ? c.area : (c.el.closest('div, fieldset, li') || c.el.parentElement);
+    if (c.kind === 'radio' || c.kind === 'buttons') target = c.els[0].parentElement && c.els.every((e) => c.els[0].parentElement.contains(e)) ? c.els[0].parentElement : c.el;
+    if (c.kind === 'radio') target = c.el.closest('fieldset, [role=radiogroup]') || target;
+    if (c.kind === 'combo') target = comboContainer(c.el);
+    if (!target || !target.style) return;
     outlined.push([target, target.style.outline, target.style.outlineOffset]);
     target.style.outline = `2px solid ${color}`;
     target.style.outlineOffset = '2px';
@@ -575,9 +881,7 @@
   }
 
   function renderPanel(items) {
-    for (const it of items) {
-      outline(it.ctrl.el, it.status === 'filled' ? COLORS.ok : it.status === 'warn' ? COLORS.warn : COLORS.skip);
-    }
+    for (const it of items) outline(it.ctrl, it.status === 'filled' ? COLORS.ok : it.status === 'warn' ? COLORS.warn : COLORS.skip);
     if (window !== window.top && !items.length) return;
     const host = document.createElement('div');
     host.id = PANEL_ID;
@@ -610,7 +914,7 @@
       </style>
       <div class="p" role="dialog" aria-label="Job autofill results">
         <header><b>Autofill: ${items.filter((i) => i.status === 'filled').length} filled, ${items.filter((i) => i.status === 'warn').length} to check</b>
-          <button id="undo" title="Clear what was filled">Undo</button><button id="x" aria-label="Close">✕</button></header>
+          <button id="undo" title="Clear what was typed in">Undo</button><button id="x" aria-label="Close">✕</button></header>
         <div class="body">
           ${groups.map(([st, name, color]) => {
             const list = items.map((it, idx) => [it, idx]).filter(([it]) => it.status === st);

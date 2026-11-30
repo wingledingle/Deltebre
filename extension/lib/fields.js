@@ -82,9 +82,11 @@
       ac: ['postal-code'],
       label: [/^(zip|zip code|zipcode|postal code|postcode|zip postal code|postal zip code)$/],
       attr: [/^(zip|zip ?code|postal ?code|post ?code)$/] },
-    { key: 'country', title: 'Country', group: 'Address', kind: 'text',
+    { key: 'country', title: 'Country', group: 'Address', kind: 'text', multi: true,
       ac: ['country-name', 'country'],
-      label: [/^country( region)?$/, /^country of residence$/, /^country region of residence$/],
+      label: [/^country( region)?$/, /^(current )?country of residence$/, /^country region of residence$/, /^what is your (current )?country of residence$/,
+        /^(please )?(choose|select) the country (in which|where) you (are|currently) (currently )?(located|based|live|reside)$/, /^country you (live|reside) in$/,
+        /^(what|which) country (are you|do you) (currently )?(based|located|live|reside)( in)?$/, /^country (you are )?(currently )?based in$/],
       attr: [/^country( region)?$/] },
     { key: 'location', title: 'Location (e.g. "Austin, TX")', group: 'Address', kind: 'text', optional: true,
       label: [/^(current )?location$/, /^location city$/, /^where are you (currently )?(located|based)$/],
@@ -140,7 +142,7 @@
   /** Questions we never answer automatically, even if a value could be guessed. */
   const NEVER_FILL = [
     /\bgender\b/, /\bsex\b/, /\brace\b/, /\bethnic/, /\bhispanic\b/, /\blatin[oxa]\b/, /\bveteran\b/,
-    /\bdisabilit/, /\bsexual orientation\b/, /\btransgender\b/, /\bpronoun/, /\bdate of birth\b/, /\bbirth ?date\b/,
+    /\bdisabilit/, /\bsexual orientation\b/, /\btransgender\b/, /\bpronouns?\b/, /\bdate of birth\b/, /\bbirth ?date\b/,
     /\bsocial security\b/, /\bssn\b/, /\bnational (id|insurance)\b/, /\bpassport number\b/,
     /\bcriminal\b/, /\bconvicted\b/, /\bfelony\b/, /\bpassword\b/, /\bsignature\b/,
   ];

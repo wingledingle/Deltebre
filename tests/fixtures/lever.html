@@ -36,4 +36,7 @@
     </ul></div></li>
   <li class="application-question"><div class="application-label">Additional information</div><div class="application-field"><textarea name="comments"></textarea></div></li>
  </ul>
-</form></body></html>
+</form>
+<script>document.getElementById('resume-upload-input').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (f) e.target.insertAdjacentHTML('beforebegin', '<span class="filename">' + f.name.toUpperCase() + '</span>');
+});</script></body></html>

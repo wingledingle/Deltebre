@@ -41,12 +41,15 @@ test('Greenhouse-style form', async () => {
   assert.equal(await val('#q1'), 'https://www.linkedin.com/in/ada');
   assert.equal(await val('#q2'), 'https://ada.dev');
   assert.equal(await selText('#q3'), 'Yes');
-  assert.equal(await selText('#q4'), 'No');
+  // No country named: depends on the job's location, so it is flagged by default...
+  assert.equal(await selText('#q4'), 'Please select');
+  assert.match(item('Will you now or in the future').message, /Depends on where this job is/);
   // Typeahead location must not be typed into blindly.
   assert.equal(await val('#job_application_location'), '');
   assert.equal(item('Location (City)').status, 'warn');
   // Resume goes to the resume input, never the cover letter.
-  assert.equal(await page.$eval('#resume', (el) => el.files[0] && el.files[0].name), 'Ada_Lovelace_Resume.pdf');
+  assert.equal(await page.$eval('#resume_fieldset .filename', (el) => el.textContent), 'Ada_Lovelace_Resume.pdf');
+  assert.equal(item('Resume/CV').status, 'filled');
   assert.equal(await page.$eval('#cover_letter', (el) => el.files.length), 0);
   // EEO left alone, required unknown question flagged.
   assert.equal(await val('#gender'), '');
@@ -55,7 +58,13 @@ test('Greenhouse-style form', async () => {
   assert.equal(item('How did you hear').status, 'warn');
   assert.equal(await page.evaluate(() => window.submitted), false, 'must never submit');
   assert.ok(await page.$('#__jobfill_panel_host'), 'review panel shown');
-  assert.equal(summary.items.filter((i) => i.status === 'filled').length, 9);
+  assert.equal(summary.items.filter((i) => i.status === 'filled').length, 8);
+  await page.close();
+});
+
+test('...and answered when the user says they only apply in their countries', async () => {
+  const { page, selText } = await fill('greenhouse.html', { ...PROFILE, authOnlyApplyHere: 'yes' });
+  assert.equal(await selText('#q4'), 'No');
   await page.close();
 });
 
@@ -119,10 +128,14 @@ test('Traps: never fills the wrong thing', async () => {
     assert.equal(await val('#' + id), '', `#${id} must stay empty`);
   }
   assert.match(item('Postal code').message, /longer than/);
-  assert.equal(await val('#sel'), '', 'no fuzzy dropdown matching');
+  assert.equal(await page.$eval('#sel', (e) => e.options[e.selectedIndex].text), 'United States (+1)', 'phone-code list matches a +1 phone');
   assert.equal(await val('#auth'), '', 'country not in profile');
-  assert.equal(await page.$eval('#auth2', (e) => e.options[e.selectedIndex].text), 'Yes', 'generic location question answered');
-  assert.equal(await page.$eval('#spons', (e) => e.options[e.selectedIndex].text), 'No', 'single unambiguous No');
+  assert.equal(await val('#auth2'), '', '"country of this job" depends on the job: flagged');
+  assert.match(item('Are you legally authorized to work in the country').message, /Depends on where this job is/);
+  assert.equal(await val('#spons'), '', 'no country named: flagged by default');
+  // A site that silently ignores the upload must NOT be reported as attached.
+  assert.equal(item('Resume').status, 'warn');
+  assert.match(item('Resume').message, /Couldn't confirm/);
   assert.equal(await val('#reloc'), '', 'relocation assistance is not willingness to relocate');
   assert.equal(await val('#race'), '');
   assert.equal(await val('#dis'), '');
@@ -131,9 +144,22 @@ test('Traps: never fills the wrong thing', async () => {
 });
 
 test('Ambiguous options are never picked', async () => {
-  const { page, val, item } = await fill('traps.html', { ...PROFILE, needsSponsorship: 'yes' });
+  const { page, val, item } = await fill('traps.html', { ...PROFILE, needsSponsorship: 'yes', authOnlyApplyHere: 'yes' });
   assert.equal(await val('#spons'), '', 'two "Yes, ..." options');
   assert.equal(item('Do you require visa').status, 'warn');
+  assert.match(item('Do you require visa').message, /Several options/);
+  await page.close();
+});
+
+test('Single unambiguous "No" is picked when the answer applies', async () => {
+  const { page } = await fill('traps.html', { ...PROFILE, authOnlyApplyHere: 'yes' });
+  assert.equal(await page.$eval('#spons', (e) => e.options[e.selectedIndex].text), 'No');
+  await page.close();
+});
+
+test('Phone-code country list is not picked when the phone is from elsewhere', async () => {
+  const { page, val } = await fill('traps.html', { ...PROFILE, phone: '+44 20 7946 0000' });
+  assert.equal(await val('#sel'), '');
   await page.close();
 });
 

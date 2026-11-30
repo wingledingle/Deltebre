@@ -92,9 +92,8 @@ test('fills a Greenhouse-style page from the isolated content-script world', asy
   assert.equal(await page.inputValue('#first_name'), 'Ada');
   assert.equal(await page.inputValue('#email'), 'ada@example.com');
   assert.equal(await page.$eval('#q3', (e) => e.options[e.selectedIndex].text), 'Yes');
-  assert.equal(await page.$eval('#q4', (e) => e.options[e.selectedIndex].text), 'No');
-  assert.equal(await page.$eval('#resume', (e) => e.files[0]?.name), 'Ada_CV.pdf');
-  assert.equal(await page.$eval('#resume', (e) => e.files[0]?.size), 13);
+  assert.equal(await page.$eval('#q4', (e) => e.options[e.selectedIndex].text), 'Please select', 'job-location-dependent question flagged');
+  assert.equal(await page.$eval('#resume_fieldset .filename', (e) => e.textContent), 'Ada_CV.pdf', 'site shows the attached file');
   assert.equal(await page.evaluate(() => window.submitted), false);
   assert.ok(summary[0].filled >= 6);
   await page.close();
