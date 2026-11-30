@@ -101,7 +101,7 @@ def events(
     start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to"),
     price: str = "all", category: list[str] = Query(default=[]), source: list[str] = Query(default=[]),
     q: str = "", neighborhood: str = "", venue: str = "", time_of_day: str = "",
-    sort: str = "time", limit: int = Query(5000, le=10000), offset: int = 0, ids: list[str] = Query(default=[]),
+    sort: str = "time", limit: int = Query(5000, ge=1, le=10000), offset: int = Query(0, ge=0), ids: list[str] = Query(default=[]),
 ):
     if ids:   # refresh specific events (e.g. a viewer's saved list)
         with db() as con:
@@ -248,11 +248,16 @@ if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
     @app.get("/{path:path}")
+    DIST_ROOT = DIST.resolve()
+
     def spa(path: str):
-        f = DIST / path
-        if path and f.is_file():
-            return FileResponse(f)
-        return FileResponse(DIST / "index.html")
+        # Serve only real files inside the build folder; everything else gets the SPA shell.
+        # (resolve() + is_relative_to blocks "../" and encoded traversal such as "..%2f..%2fetc/passwd")
+        if path:
+            f = (DIST_ROOT / path).resolve()
+            if f.is_relative_to(DIST_ROOT) and f.is_file():
+                return FileResponse(f)
+        return FileResponse(DIST_ROOT / "index.html")
 else:
     @app.get("/")
     def root():

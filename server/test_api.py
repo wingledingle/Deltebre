@@ -106,3 +106,18 @@ def test_unknown_event_404(client):
 
 def test_facets_live_sources(client):
     assert client.get("/api/facets").json()["sources_live"] == 1
+
+
+def test_no_path_traversal(client):
+    import server.app as app_mod
+    if not app_mod.DIST.exists():
+        pytest.skip("frontend not built")
+    for p in ("/..%2f..%2fdata%2fevents.db", "/..%2f..%2f..%2f..%2f..%2fetc%2fpasswd", "/../../etc/passwd",
+              "/%2e%2e/%2e%2e/server/app.py"):
+        r = client.get(p)
+        assert r.status_code == 200 and b"<!doctype html>" in r.content[:200].lower(), p
+        assert b"root:" not in r.content and b"SQLite" not in r.content[:20]
+
+
+def test_negative_limit_rejected(client):
+    assert client.get(f"/api/events?from={D1}&limit=-1").status_code == 422
