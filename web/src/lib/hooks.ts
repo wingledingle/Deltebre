@@ -57,12 +57,20 @@ export function useFavorites() {
   return { favs, toggle, has: (id: string) => !!favs[id] };
 }
 
+/** Follows the OS setting until the viewer picks a theme; only an explicit toggle is remembered. */
 export function useTheme() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  const [mq] = useState(() => (typeof matchMedia !== "undefined" ? matchMedia("(prefers-color-scheme: dark)") : null));
+  const [choice, setChoice] = useState<string | null>(() => safeGet("theme"));
+  const [system, setSystem] = useState(() => !!mq?.matches);
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    safeSet("theme", dark ? "dark" : "light");
-  }, [dark]);
+    if (!mq) return;
+    const on = (e: MediaQueryListEvent) => setSystem(e.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [mq]);
+  const dark = choice ? choice === "dark" : system;
+  useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
+  const setDark = useCallback((d: boolean) => { const v = d ? "dark" : "light"; safeSet("theme", v); setChoice(v); }, []);
   return [dark, setDark] as const;
 }
 

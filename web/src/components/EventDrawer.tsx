@@ -117,7 +117,7 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
               <div>
                 <dt className="sr-only">When</dt>
                 <dd className="font-semibold">{e.ongoing ? fmtRange(e) : fmtLongDay(e.start.slice(0, 10))}</dd>
-                <dd className="text-stone-500 dark:text-stone-400">{e.ongoing ? "Multi-day / recurring" : fmtEventTime(e)}</dd>
+                <dd className="text-stone-500 dark:text-stone-400">{e.ongoing ? "Multi-day / recurring" : `${fmtEventTime(e)}${e.all_day ? "" : " MT"}`}</dd>
               </div>
             </div>
             {(e.venue || e.address) && (

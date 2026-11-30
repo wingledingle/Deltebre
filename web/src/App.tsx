@@ -40,6 +40,7 @@ export default function App() {
   const [shown, setShown] = useState(PAGE);
   const [selected, setSelected] = useState<EventItem | null>(null);
   const [showAllOngoing, setShowAllOngoing] = useState(false);
+  const [gone, setGone] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const q = useDebounced(search, 300);
 
@@ -58,7 +59,10 @@ export default function App() {
   }, []);
 
   const from = state.from && state.from >= TODAY ? state.from : TODAY;
-  const to = state.to && state.to >= from ? state.to : from;
+  // A search looks across the next 60 days (like Eventbrite/Do303) unless a range is already picked.
+  const searching = !!state.q.trim();
+  const pickedTo = state.to && state.to >= from ? state.to : from;
+  const to = searching && pickedTo === from ? addDaysIso(from, 59) : pickedTo;
   const query: Query = {
     from, to, price: state.price as Query["price"],
     category: state.category, source: state.source, q: state.q, neighborhood: state.neighborhood,
@@ -76,7 +80,10 @@ export default function App() {
     if (selected?.id === state.event) return;
     const local = events.data?.events.find((e) => e.id === state.event) || favs[state.event];
     if (local) setSelected(local);
-    else fetch(`/api/events/${state.event}`).then((r) => (r.ok ? r.json() : null)).then((e) => e && setSelected(e));
+    else fetch(`/api/events/${state.event}`).then((r) => (r.ok ? r.json() : null)).then((e) => {
+      if (e) setSelected(e);
+      else { setGone(true); setState({ event: "" }, true); }   // shared link to an event that's no longer listed
+    });
   }, [state.event, events.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Opening pushes a history entry; closing pops it, so Back closes the drawer instead of reopening it.
@@ -117,7 +124,9 @@ export default function App() {
   }, [visible, query.sort]);
 
   const freeCount = events.data?.free_total ?? 0;
-  const headline = multiDay
+  const headline = searching
+    ? `Results for “${state.q.trim()}”`
+    : multiDay
     ? `${fmtLongDay(query.from).replace(/^\w+, /, "")} – ${fmtLongDay(query.to).replace(/^\w+, /, "")}`
     : `${relDayLabel(query.from, TODAY)}${query.from === TODAY || query.from === addDaysIso(TODAY, 1) ? ", " + fmtLongDay(query.from).replace(/^\w+, /, "") : ", " + fmtLongDay(query.from).replace(/^\w+, /, "")}`;
 
@@ -218,7 +227,7 @@ export default function App() {
           {/* -------------------------------------------------------------- hero */}
           <section className="pb-4 pt-6 sm:pt-8">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-600 dark:text-brand-400">
-              <Sparkles size={15} /> Denver, CO · {facets ? `${facets.sources_live} live sources` : "Dozens of sources"}, refreshed daily
+              <Sparkles size={15} /> Denver, CO · {facets ? `${facets.sources_live} live sources` : "Dozens of sources"}, refreshed daily · times in Mountain Time
             </p>
             <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-5xl">
               {headline}
@@ -234,6 +243,15 @@ export default function App() {
             </p>
           </section>
 
+          {gone && (
+            <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+              That event is no longer listed — it may have been cancelled or already happened.
+              <button onClick={() => setGone(false)} aria-label="Dismiss" className="rounded p-1 hover:bg-amber-100 dark:hover:bg-amber-500/20"><X size={15} /></button>
+            </div>
+          )}
+          {searching && (
+            <p className="mb-3 text-sm text-stone-500">Searching the next 60 days. Pick a single day to narrow it down.</p>
+          )}
           <div className="space-y-4">
             <DateStrip today={TODAY} from={query.from} to={query.to} counts={counts} maxDay={facets?.range.max}
               onChange={(from, to) => setState({ from, to })} />

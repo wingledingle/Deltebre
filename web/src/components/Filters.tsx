@@ -81,7 +81,7 @@ export function FilterBar({ query, facets, onChange }: Props) {
               aria-checked={query.price === p.v}
               onClick={() => onChange({ price: p.v })}
               className={clsx(
-                "rounded-full px-3.5 py-1 text-sm font-semibold transition",
+                "min-h-[36px] rounded-full px-3.5 py-1.5 text-sm font-semibold transition",
                 query.price === p.v
                   ? p.v === "free" ? "bg-emerald-500 text-white" : "bg-stone-900 text-white dark:bg-white dark:text-ink-950"
                   : "text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white",
