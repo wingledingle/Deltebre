@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **40 local sources** (37 live year-round, 3 summer-only), then
+**Every free and paid event in Denver, every day**, gathered automatically from **39 local sources** (36 live year-round, 3 summer-only), then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -43,7 +43,7 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 |---|---|---|
 | Aggregators | Do303, Eventbrite, Meetup, Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, Next.js Apollo state, JSON-LD, HTML |
 | Libraries & universities | Denver Public Library, Auraria Library, MSU Denver | LibCal JSON, JSON-LD |
-| Music venues | Red Rocks, Fillmore, Oriental Theater, HQ, Cervantes', Globe Hall, Larimer Lounge, Lost Lake, Swallow Hill | JSON-LD, RHP plugin HTML, HTML |
+| Music venues | Red Rocks, Oriental Theater, HQ, Cervantes', Globe Hall, Larimer Lounge, Lost Lake, Swallow Hill | JSON-LD, RHP plugin HTML, HTML |
 | Comedy & theatre | Denver Center for the Performing Arts, Denver Improv, Denver Comedy Lounge, Buntport Theater | HTML, JSON-LD, The Events Calendar API |
 | Museums & attractions | Denver Zoo, Butterfly Pavilion, Clyfford Still Museum, Denver Botanic Gardens, Four Mile Historic Park, Wings Over the Rockies, Denver Astronomical Society | HTML, JSON-LD, Tribe API |
 | Districts & markets | Larimer Square, Stanley Marketplace, Art District on Santa Fe, McGregor Square, Dairy Block | Squarespace JSON, Tribe API |

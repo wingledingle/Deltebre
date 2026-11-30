@@ -42,12 +42,12 @@
   {
     "name": "Two categories widen results (OR)",
     "ok": true,
-    "detail": "music=88 comedy=33 both=117"
+    "detail": "music=90 comedy=34 both=120"
   },
   {
     "name": "Busy-day API responds under 300 ms",
     "ok": true,
-    "detail": "37 ms"
+    "detail": "49 ms"
   },
   {
     "name": "Viewer in Asia/Tokyo sees Denver date and wall-clock time",

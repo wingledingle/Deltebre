@@ -71,7 +71,7 @@ JUNK = re.compile(
     r"(add|drop) deadline|tuition (due|deadline)|registration (opens|closes|deadline)|financial aid deadline|"
     r"faculty (and|&) staff|staff only|employees only|closed for (the )?holiday|office closed|campus closed|"
     r"no classes|classes (begin|end|resume)|grades (due|available)|grade available|holiday hours|"
-    r"management holiday party|payment deadline|application deadline|tuition payment|\d+% off|"
+    r"management holiday party|(payment|application|waiver|appeal|withdrawal|enrollment|registration|petition|filing|submission) deadline|tuition payment|\d+% off|"
     r"birthday (brunch )?deal|membership$|we create real estate investors|real estate investing (seminar|class))\b",
     re.I)
 ONLINE = re.compile(r"^(online|zoom|virtual|livestream|webinar|online event|google meet|microsoft teams)\b|"

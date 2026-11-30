@@ -248,3 +248,10 @@ def test_ids_stable_across_title_and_time_edits():
     a = ev(source_id="123"); a.compute_id()
     b = ev(source_id="123", title="Thing (Updated!)", start=datetime(2026, 12, 5, 20, 0, tzinfo=TZ)); b.compute_id()
     assert a.id == b.id
+
+
+def test_academic_deadline_variants():
+    from denver_events.pipeline import JUNK
+    assert JUNK.search("Fall 2026 Institutional COF Waiver Deadline")
+    assert JUNK.search("Spring 2027 Academic Suspension Appeal Deadline (Academic Standing)")
+    assert not JUNK.search("Deadline Comedy Night")
