@@ -247,9 +247,9 @@ def health():
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
-    @app.get("/{path:path}")
     DIST_ROOT = DIST.resolve()
 
+    @app.get("/{path:path}")
     def spa(path: str):
         # Serve only real files inside the build folder; everything else gets the SPA shell.
         # (resolve() + is_relative_to blocks "../" and encoded traversal such as "..%2f..%2fetc/passwd")
