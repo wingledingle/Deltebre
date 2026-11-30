@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **40 local sources**, then
+**Every free and paid event in Denver, every day**, gathered automatically from **40 local sources** (37 live year-round, 3 summer-only), then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -12,7 +12,7 @@ normalized, sorted into free or paid, categorized, de-duplicated across sources,
 ## Quick start
 
 ```bash
-./run.sh                 # installs deps, scrapes Denver (~8 min first run, ~4 min after), builds UI, serves :8000
+./run.sh                 # installs deps, scrapes Denver (~10 min first run, faster after), builds UI, serves :8000
 ./run.sh --rescrape      # force a fresh scrape
 ```
 
@@ -30,8 +30,8 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 ## What you get
 
 - **Day-by-day browsing**: a 60-day date strip whose activity bars show how busy each day is, a month picker shaded by event volume, and quick picks for today, tomorrow, this weekend, and the next 7 days.
-- **Free vs. paid** on every event, with explicit prices where a source lists them. When free/paid is inferred from the venue (it sells tickets but the listing gives no price), the UI says so. Events with no price information are marked *Price TBA* rather than guessed.
-- **Filters**: 16 categories, time of day, neighborhood, and source. You can also full-text search titles, venues, and descriptions, and sort by time, free first, or A–Z. Every filter is kept in the URL, so any view can be shared.
+- **Free vs. paid** on every event, with explicit prices where a source lists them. When free/paid is inferred rather than stated (a ticket-seller link with no price, or a Meetup with no fee), the badge shows an asterisk and the detail panel explains why. Events with no price evidence are marked *Price TBA* rather than guessed.
+- **Filters**: 16 categories (selecting several widens the results), time of day, neighborhood, and source. You can also full-text search titles, venues, and descriptions, and sort by time, free first, or A–Z. Every filter is kept in the URL, so any view can be shared.
 - **Ongoing & multi-day** exhibits, theatre runs, and recurring events appear in their own row, so they don't crowd the daily list.
 - **Event details**: map link, Google Calendar and `.ics` export, share, save (kept on your device), and "Listed on" provenance showing every source that carries the event.
 - **Sources page** (`?view=sources`) shows the live health of every scraper: status, listing counts, free/paid breakdown, method, and run time.
@@ -49,6 +49,8 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 | Districts & markets | Larimer Square, Stanley Marketplace, Art District on Santa Fe, McGregor Square, Dairy Block | Squarespace JSON, Tribe API |
 | Sports (home games) | Nuggets (NBA.com), Avalanche (NHL API), Broncos (team site), Rockies (MLB Stats API, seasonal) | JSON-LD, official APIs |
 | Seasonal free concerts | City Park Jazz, Levitt Pavilion | Squarespace JSON (summer only) |
+
+**Data quality steps** applied on every run: drop listings outside a 32 km radius of downtown (a city named in the address beats coordinates), filter non-events (gift-card sales, rentals, academic deadlines), merge duplicates across sources (title normalization, fuzzy matching on the same venue and time, and a venue check so two different "Trivia Night"s stay separate), and keep a source's previous events, marked stale, if a run fails. The CLI exits non-zero when 3 or more sources fail, so cron can alert.
 
 ## Architecture
 
@@ -71,7 +73,7 @@ DU Athletics) were left out rather than worked around.
 ## Tests
 
 ```bash
-cd scraper && python -m pytest -q
+python -m pytest -q scraper/tests server   # 51 tests: normalization, dedup, geo, junk filter, API
 ```
 
 ## Proof of work

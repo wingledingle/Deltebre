@@ -134,7 +134,15 @@ export default function App() {
   return (
     <div className="min-h-screen">
       {/* ---------------------------------------------------------------- header */}
-      <a href="#results" className="sr-only z-50 rounded-lg bg-brand-500 px-4 py-2 font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-3">
+      <a
+        href="#results"
+        onClick={(ev) => {   // move focus without adding "#results" to the URL/history
+          ev.preventDefault();
+          const el = document.getElementById("results");
+          el?.focus();
+          el?.scrollIntoView({ block: "start" });
+        }}
+        className="sr-only z-50 rounded-lg bg-brand-500 px-4 py-2 font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-3">
         Skip to events
       </a>
       <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/85 backdrop-blur-xl dark:border-ink-800 dark:bg-ink-950/85">

@@ -2,7 +2,7 @@
   {
     "name": "Month picker opens and is fully visible",
     "ok": true,
-    "detail": "{\"x\":515.390625,\"y\":263.5,\"width\":320,\"height\":345.6875}"
+    "detail": "{\"x\":512.6875,\"y\":263.5,\"width\":320,\"height\":345.6875}"
   },
   {
     "name": "Picking a date navigates",
@@ -10,8 +10,23 @@
     "detail": "http://localhost:8000/?from=2026-12-10&to=2026-12-10"
   },
   {
-    "name": "Keyboard Tab reaches an event card within 60 presses",
-    "ok": false,
+    "name": "Plain Tab eventually reaches an event card",
+    "ok": true,
+    "detail": "after 49 presses"
+  },
+  {
+    "name": "Skip link is the first Tab stop and reaches a card quickly",
+    "ok": true,
+    "detail": "skip=\"Skip to events\", 2 more presses"
+  },
+  {
+    "name": "Enter on a card opens the drawer",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Esc closes the drawer and restores focus to the card",
+    "ok": true,
     "detail": ""
   },
   {
@@ -27,12 +42,12 @@
   {
     "name": "Two categories widen results (OR)",
     "ok": true,
-    "detail": "music=108 comedy=34 both=139"
+    "detail": "music=88 comedy=33 both=117"
   },
   {
     "name": "Busy-day API responds under 300 ms",
     "ok": true,
-    "detail": "57 ms"
+    "detail": "37 ms"
   },
   {
     "name": "Viewer in Asia/Tokyo sees Denver date and wall-clock time",
