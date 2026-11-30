@@ -216,6 +216,9 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
         con.execute(f"DELETE FROM events WHERE source IN ({','.join('?' * len(only))})", only)
     else:
         con.execute("DELETE FROM events")
+        # forget sources that were removed from the registry
+        keys = [x.key for x in sources]
+        con.execute(f"DELETE FROM sources WHERE key NOT IN ({','.join('?' * len(keys))})", keys)
     rows = []
     for ev in merged:
         ongoing = is_ongoing(ev)

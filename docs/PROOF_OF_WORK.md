@@ -8,8 +8,8 @@ The raw log is in [`scrape-log.txt`](scrape-log.txt). Re-check them yourself wit
 
 | | |
 |---|---|
-| Sources configured | **40** |
-| Sources live (returned events this run) | **37** |
+| Sources configured | **39** |
+| Sources live (returned events this run) | **36** |
 | Off-season (checked every run, empty in winter) | 3: Rockies, City Park Jazz, Levitt Pavilion |
 | Failed sources | 0 |
 | Listings collected | 10,291 |
@@ -50,7 +50,6 @@ will fill in as daily runs pick up new listings. The quietest days are Christmas
 | Lost Lake Lounge | venue | 15 | 1 | 14 | 0 | RHP WordPress plugin |
 | Denver Nuggets | sports | 15 | 0 | 15 | 0 | schema.org JSON-LD (NBA.com) |
 | Colorado Avalanche | sports | 14 | 0 | 14 | 0 | NHL official API |
-| Fillmore Auditorium | venue | 13 | 0 | 13 | 0 | schema.org JSON-LD |
 | Denver Improv | venue | 12 | 0 | 12 | 0 | HTML calendar |
 | Buntport Theater | venue | 11 | 1 | 0 | 10 | The Events Calendar REST API |
 | Larimer Square | venue | 11 | 0 | 4 | 7 | Squarespace JSON |
