@@ -83,8 +83,8 @@ The image ships with the current dataset, refreshes itself every 24 hours (`REFR
 ## Tests
 
 ```bash
-python -m pytest -q                       # 117 tests: normalization, dedup, geo, robots, adapters on real pages, API
-node tests/ui-verify.js docs/screenshots  # 26 browser checks incl. axe-core accessibility (server must be running)
+python -m pytest -q                       # 127 tests: normalization, dedup, geo, robots, adapters on real pages, API, security
+node tests/ui-verify.js docs/screenshots  # 29 browser checks incl. axe-core at desktop + phone width (server must be running)
 ```
 
 ## Proof of work

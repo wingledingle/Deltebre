@@ -30,3 +30,14 @@ Scraping denver: 39 sources, 60 days -> ../data/events.db
   [EMPTY] cityparkjazz         0 events     0.8s  
   [ok  ] wings                9 events    10.2s  
   [EMPTY] levitt               0 events     1.2s  
+  [ok  ] mcgregor            32 events    10.9s  
+  [ok  ] allevents          275 events    19.8s  
+  [ok  ] do303             2868 events    27.5s  
+  [ok  ] dairyblock          53 events    20.5s  
+  [ok  ] visitdenver         35 events    30.4s  
+  [ok  ] westword          1175 events    32.7s  
+  [ok  ] denverastro         10 events    61.7s  
+  [ok  ] eventbrite        4938 events   695.6s  
+
+{'raw': 11207, 'out_of_area': 1685, 'deduped': 8129, 'sources_live': 36, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 39, 'requests': 621, 'seconds': 697.0}
+exit=0

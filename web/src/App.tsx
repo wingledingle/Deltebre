@@ -313,7 +313,7 @@ export default function App() {
                   <CalendarPlus size={14} /> Subscribe<span className="hidden sm:inline"> to these filters</span>
                 </a>
               ) : (
-                <span className="chip cursor-help opacity-70" title="Pick a price, category, neighborhood or search first — the whole city is too much for one calendar">
+                <span className="chip cursor-help border-dashed text-stone-600 dark:text-stone-400" title="Pick a price, category, neighborhood or search first — the whole city is too much for one calendar">
                   <CalendarPlus size={14} /> Subscribe<span className="hidden sm:inline"> (add a filter first)</span>
                 </span>
               )}

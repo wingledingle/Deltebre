@@ -42,7 +42,7 @@ async def _security_headers(request, call_next):
     resp.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; "
+        "font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
     return resp
 

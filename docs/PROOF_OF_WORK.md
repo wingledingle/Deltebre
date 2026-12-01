@@ -1,6 +1,6 @@
 # Proof of work
 
-All numbers below come from the committed dataset (`data/events.db`, scrape run #9, 2026-11-30 21:34 MST).
+All numbers below come from the committed dataset (`data/events.db`, scrape run #10, 2026-11-30 22:08 MST).
 The raw log is in [`scrape-log.txt`](scrape-log.txt).
 
 ## Headline numbers
@@ -11,14 +11,14 @@ The raw log is in [`scrape-log.txt`](scrape-log.txt).
 | Sources live (returned events this run) | **36** |
 | Off-season (checked every run, empty in winter) | 3: Rockies, City Park Jazz, Levitt Pavilion |
 | Failed sources | 0 |
-| Requests refused by robots.txt during the run | 0 (every adapter stays on allowed paths) |
-| Listings collected | 11,242 |
-| Unique events after cleaning and cross-source merging | **7,997** (501 of them ongoing or multi-day) |
-| Free / paid / unknown | 38% / 46% / 16% |
-| Automated tests | 117 pass (`python -m pytest -q`): normalization, dedup, geo, robots, 8 adapters on real pages, API |
-| Browser checks | 26 / 26 pass (`node tests/ui-verify.js docs/screenshots`), including axe-core WCAG 2.1 AA |
+| Requests refused by robots.txt during the run | 0 |
+| Listings collected | 11,207 |
+| Unique events after cleaning and cross-source merging | **8,129** (504 ongoing or multi-day) |
+| Free / paid / unknown | 39% / 45% / 15% |
+| Automated tests | 127 pass (`python -m pytest -q`) |
+| Browser checks | 29 / 29 pass (`node tests/ui-verify.js docs/screenshots`): axe-core at desktop and phone width, map, near-me, feeds, PWA, security |
 
-Every day in the window has events (single-day events per day: average 169 over the first 30 days, 80 over the next 29).
+Every day in the window has events (single-day events per day: average 174 over the first 30 days, 80 over the next 29).
 
 ## robots.txt compliance (added after the reviews)
 
@@ -40,27 +40,27 @@ so that kind of misconfiguration can't pass silently.
 
 | Source | Type | Listings | Free | Paid | Unknown | Method |
 |---|---|---:|---:|---:|---:|---|
-| Eventbrite | aggregator | 4,737 | 2,004 | 2,733 | 0 | Server-rendered search data |
-| Do303 | aggregator | 2,871 | 224 | 1,732 | 915 | SvelteKit data API |
+| Eventbrite | aggregator | 4,938 | 2,210 | 2,728 | 0 | Server-rendered search data |
+| Do303 | aggregator | 2,868 | 225 | 1,735 | 908 | SvelteKit data API |
 | Westword | aggregator | 1,175 | 119 | 233 | 823 | HTML (per-day listings) |
 | Jefferson County Public Library | library | 1,042 | 1,042 | 0 | 0 | BiblioCommons events API |
 | Arapahoe Libraries | library | 283 | 283 | 0 | 0 | BiblioCommons events API |
-| AllEvents | aggregator | 278 | 45 | 93 | 140 | schema.org JSON-LD |
+| AllEvents | aggregator | 275 | 46 | 92 | 137 | schema.org JSON-LD |
 | Meetup | aggregator | 55 | 1 | 0 | 54 | schema.org JSON-LD (city page; search pages are robots-disallowed) |
-| Dairy Block | district | 53 | 1 | 9 | 43 | The Events Calendar REST API |
+| Dairy Block | district | 53 | 4 | 9 | 40 | The Events Calendar REST API |
 | Larimer Lounge | venue | 51 | 26 | 25 | 0 | RHP WordPress plugin |
 | Cervantes' Masterpiece & Other Side | venue | 49 | 0 | 49 | 0 | RHP WordPress plugin |
-| Stanley Marketplace | venue | 44 | 5 | 2 | 37 | Squarespace HTML |
+| Stanley Marketplace | venue | 44 | 7 | 4 | 33 | Squarespace HTML |
 | Visit Denver | aggregator | 35 | 2 | 0 | 33 | schema.org JSON-LD |
 | Butterfly Pavilion | venue | 33 | 3 | 30 | 0 | HTML cards |
 | Red Rocks Amphitheatre | venue | 32 | 0 | 32 | 0 | HTML cards |
 | McGregor Square | district | 32 | 27 | 0 | 5 | The Events Calendar REST API |
-| MSU Denver | university | 24 | 24 | 0 | 0 | schema.org JSON-LD |
+| MSU Denver | university | 22 | 22 | 0 | 0 | schema.org JSON-LD |
 | HQ Denver | venue | 21 | 1 | 20 | 0 | schema.org JSON-LD |
 | Clyfford Still Museum | venue | 20 | 0 | 0 | 20 | HTML list |
 | Oriental Theater | venue | 18 | 0 | 18 | 0 | schema.org JSON-LD |
-| Globe Hall | venue | 15 | 0 | 15 | 0 | RHP WordPress plugin |
 | Lost Lake Lounge | venue | 15 | 1 | 14 | 0 | RHP WordPress plugin |
+| Globe Hall | venue | 15 | 0 | 15 | 0 | RHP WordPress plugin |
 | Larimer Square | venue | 15 | 0 | 4 | 11 | Squarespace HTML |
 | Denver Nuggets | sports | 15 | 0 | 15 | 0 | schema.org JSON-LD (NBA.com) |
 | Colorado Avalanche | sports | 14 | 0 | 14 | 0 | NHL official API |
@@ -80,7 +80,7 @@ so that kind of misconfiguration can't pass silently.
 | City Park Jazz | venue | 0 | | | | Squarespace HTML (off-season) |
 | Levitt Pavilion Denver | venue | 0 | | | | Squarespace HTML (off-season) |
 
-Five sources contribute fewer than 5 events in this window (Four Mile, Auraria Library, Zoo, Botanic Gardens, Broncos).
+Five sources contribute fewer than 5 events in this window (Four Mile, Four Mile Historic Park, Zoo, Botanic Gardens, Broncos).
 That's how much they publish; they are not padding. Even excluding them and the 3 off-season sources, 31 sources contribute.
 
 **Sources I did not use:** "Fillmore Auditorium" (fillmoreauditorium.org) was dropped after round 2 found it is an unofficial resale fan site, not the venue. ESPN and DU Athletics reject identified bots, so they are excluded rather than worked around.
@@ -99,7 +99,7 @@ and the free/paid label was correct and supported by evidence for 9 of 16. It fo
 | Event cards not reachable by keyboard | Title is a real link stretched over the card; "Skip to events" link; arrow keys on the date strip | UI checks 3–7 |
 | Free/paid guessed from any link (Do303) or from a default (Meetup) | Paid needs a `$` or a known ticket seller; such labels are flagged as inferred (asterisk plus explanation); explicit labels outrank inferred ones when merging | `aggregators.py` `TICKET_SELLERS`; Do303 now 855 unknown instead of 2 |
 | Coverage fell off after about 3 weeks | Do303, Westword and the library at 60 days; Meetup at 45; Eventbrite paged week by week | Per-day table above |
-| Duplicates missed ("v" vs "vs.", "Tickets", "Org - Title") | Title normalization, fuzzy matching on the same venue and time, title containment | `test_dedupe_*` (5 tests); Avalanche games now merge 3 sources |
+| Duplicates missed ("v" vs "vs.", "Tickets", "Org - Title") | Title normalization, fuzzy matching on the same venue and time, title containment | `test_dedupe_*` (5 tests). *Audit 3 found sports games still duplicated; fixed there, see below* |
 | Different events wrongly merged ("Trivia Night") | Venues must be compatible before merging | `test_dedupe_does_not_merge_generic_titles_at_different_venues` |
 | Botanic Gardens times 7 hours off | `naive_utc` for that feed | Blossoms of Light now 4:30–9:00 pm |
 | AllEvents lost all times | Detail pages fetched for times | All-day share 100% → 13% |
@@ -149,6 +149,38 @@ coverage 5/10, accuracy 6/10, UX 7/10, code and security 4/10. The security scor
 - Westword still loads beyond about 50 items per day only through JavaScript, which isn't scraped.
 - The crawler doesn't read `robots.txt`.
 - January coverage is thinner than December.
+
+## Independent audit 3 (after the backlog was built)
+
+A third fresh agent audited the backlog features, security, data accuracy (24 events from 24 sources: **79% fully correct**,
+24/24 titles and dates correct, 21/22 start times correct) and UX. It found **no Critical issues**. It showed some of my claims were
+false or overstated; all of the following were fixed and re-verified:
+
+| Audit finding | Fix and evidence |
+|---|---|
+| **"Zero serious axe violations" was false**: phone-width nav buttons had no accessible names | `aria-label` on nav; `ui-verify.js` now runs axe at iPhone width too (passes) |
+| **"Avalanche games merge" was false**: 70 duplicate pairs (sports with "Pepsi Center" vs "Ball Arena", Larimer Lounge rooms) | Venue alias table, room names, and a strict same-start + 90% title rule for specific titles. Pairs **70 → 7**; 28 of 29 pro games merged; 0 Westword sports duplicates (`test_same_start_specific_title_merges_across_old_venue_names`, `test_room_names_alias_to_venue`) |
+| A crafted `?event=` link blanked the app | IDs validated and URL-encoded, response shape checked, error boundary added (UI check) |
+| "Subscribe to this view" silently truncated at 2,000 events | Feeds default to 14 days and refuse with a clear message instead of truncating; the subscribe button needs a filter (`test_feed_refuses_to_truncate`) |
+| Refresher could die permanently, double-run, or misreport | Each cycle wrapped in try/except, file lock across workers, `next_run` computed from the last finished run, errors in `/api/health`; Docker HEALTHCHECK requires fresh data (`test_refresher_survives_errors`) |
+| Map silently capped large ranges | Shows the true total plus a notice when truncated |
+| Source counts disagreed (36 / 37 / 40) | Fresh scrape with the current registry; health, UI and docs now agree on 36 live of 39 |
+| ICS: carriage returns and control characters passed through; `javascript:` URLs allowed | Control characters stripped, http(s)-only URLs (`test_feed_strips_control_characters_and_bad_urls`) |
+| Map popup attribute was injectable (latent) | Escaped |
+| No security headers; unknown `/api/*` returned HTML 200; HEAD returned 405 | CSP, nosniff, frame-ancestors, Referrer-Policy; JSON 404; HEAD supported (tests) |
+| robots: substring user-agent matching; redirects not re-checked; dead Meetup search adapter | Exact product-token matching, redirect targets re-checked, adapter deleted (`test_product_token_matching_is_exact`) |
+| Phone: no event on the first screen (first card at 907 px) | Compact row cards, collapsible filters and ongoing rail: first card at 609 px on iPhone 14 (UI check) |
+| Near-me denial was a dead end; focus lost after map → panel | "Try again" / "Sort by time" offered; focus returns to the pin |
+| Junk (staff trainings, financial-aid notices, board meetings, webinars, CE-credit courses) | Filter extended (`test_audit3_junk_and_online`) |
+| Title noise "(30+ going)", "$49.22 – $49.22", "…80210, CO", relative image paths | Cleaned |
+
+**Known and not fixed**:
+- Swallow Hill show times come through as doors time when merged with Do303.
+- Some multi-performance runs (DCPA, Improv) list only the first show.
+- HQ, Oriental and Nuggets link to the venue page rather than the event.
+- About 15% of events have no price.
+- Westword pagination (backlog #10) is unsolved.
+- The Docker image has never been built here.
 
 ## Screenshots
 

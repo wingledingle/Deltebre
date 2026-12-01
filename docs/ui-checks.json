@@ -42,12 +42,12 @@
   {
     "name": "Two categories widen results (OR)",
     "ok": true,
-    "detail": "music=90 comedy=34 both=120"
+    "detail": "music=85 comedy=34 both=115"
   },
   {
     "name": "Busy-day API responds under 300 ms",
     "ok": true,
-    "detail": "61 ms"
+    "detail": "47 ms"
   },
   {
     "name": "Viewer in Asia/Tokyo sees Denver date and wall-clock time",
@@ -85,6 +85,21 @@
     "detail": "[]"
   },
   {
+    "name": "Accessibility (axe): phone width (iPhone 14)",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "name": "Phone: an event is visible on the first screen",
+    "ok": true,
+    "detail": "first card top 609px"
+  },
+  {
+    "name": "Crafted ?event= link does not crash the app",
+    "ok": true,
+    "detail": ""
+  },
+  {
     "name": "Accessibility (axe): day view, dark",
     "ok": true,
     "detail": "[]"
@@ -92,7 +107,7 @@
   {
     "name": "Map view renders clustered pins",
     "ok": true,
-    "detail": "27 pins/clusters"
+    "detail": "30 pins/clusters"
   },
   {
     "name": "Clicking a map pin opens the event panel",
@@ -112,7 +127,7 @@
   {
     "name": "Subscribe feed for a filtered view returns events",
     "ok": true,
-    "detail": "[200,921]"
+    "detail": "[200,705]"
   },
   {
     "name": "PWA manifest with 192 and 512 icons",
