@@ -1,17 +1,14 @@
 Scraping denver: 39 sources, 60 days -> ../data/events.db
-  [ok  ] meetup              55 events     0.5s  
+  [ok  ] meetup              55 events     0.7s  
   [ok  ] hq                  24 events     0.8s  
-  [ok  ] oriental            18 events     1.0s  
-  [ok  ] cervantes           49 events     1.1s  
-  [ok  ] msudenver           22 events     1.6s  
-  [ok  ] redrocks            32 events     2.1s  
-  [ok  ] larimerlounge       51 events     1.3s  
-  [ok  ] globehall           15 events     2.1s  
-  [ok  ] lostlake            15 events     1.5s  
-  [ok  ] arapahoelibraries   283 events     3.4s  
+  [ok  ] oriental            18 events     1.1s  
+  [ok  ] cervantes           49 events     1.2s  
+  [ok  ] redrocks            32 events     2.0s  
+  [ok  ] globehall           15 events     1.5s  
+  [ok  ] arapahoelibraries   283 events     3.1s  
+  [ok  ] msudenver           22 events     3.3s  
+  [ok  ] lostlake            15 events     1.7s  
   [ok  ] improv              27 events     1.1s  
-  [ok  ] comedylounge         6 events     1.3s  
-  [ok  ] buntport            11 events     2.8s  
-  [ok  ] jeffcolibrary     1042 events     7.1s  
-  [EMPTY] botanicgardens       0 events     1.5s  
-  [ok  ] fourmile             5 events     0.4s  
+  [ok  ] larimerlounge       51 events     3.5s  
+  [ok  ] comedylounge         6 events     1.4s  
+  [ok  ] buntport            11 events     2.4s  
