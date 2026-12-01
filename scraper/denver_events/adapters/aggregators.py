@@ -248,9 +248,21 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                 break
 
     # The search results carry no prices; each event page has them in JSON-LD (lowPrice/highPrice).
+    def described_price(html: str):
+        """Pricing stated in the event description ("free for members and just $15 for non-members")."""
+        from ..normalize import price_evidence
+        text = soup(html).get_text(" ", strip=True)
+        i = max(text.find("About this event"), text.find("Overview"))
+        if i < 0:
+            return None
+        j = text.find("Good to know", i)
+        evd = price_evidence(text[i: j if j > i else i + 4000])
+        return evd[1] if evd and evd[0] == "paid" and evd[1] else None
+
     def price_of(ev: Event):
         try:
-            for o in iter_jsonld(ctx.http.get(ev.url, ttl=20 * 3600)):
+            html = ctx.http.get(ev.url, ttl=20 * 3600)
+            for o in iter_jsonld(html):
                 offers = o.get("offers")
                 offers = offers if isinstance(offers, list) else [offers] if offers else []
                 ps = []
@@ -262,6 +274,10 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                             except (KeyError, TypeError, ValueError):
                                 pass
                 if ps:
+                    if max(ps) == 0:          # free registration; the description may still price some attendees
+                        extra = described_price(html)
+                        if extra:
+                            return 0.0, extra[1]
                     return min(ps), max(ps)
         except Exception as e:  # noqa: BLE001
             ctx.warn(f"eventbrite price {ev.url}: {e}")

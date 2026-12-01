@@ -243,7 +243,7 @@ def rhp(ctx: Ctx, src: Source) -> Iterator[Event]:
             description=" · ".join(x.get_text(" ", strip=True) for x in (tagline, sub) if x and x.get_text(strip=True)),
             image=img["src"] if img and not img["src"].startswith("data:") else "",
             venue=venue_el.get_text(" ", strip=True) if venue_el else src.default_venue,
-            address=src.default_address, price_text=cost, is_free=is_free,
+            address="", price_text=cost, is_free=is_free,
             ticket_url=tix["href"] if tix else "", age_restriction=age.get_text(" ", strip=True) if age else "",
         )
 
