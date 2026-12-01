@@ -34,7 +34,7 @@ DENVER: list[Source] = [
           {"path": "/events/annual-events/"},
       ]}),
     S("allevents", "AllEvents", "https://allevents.in/denver", "jsonld_pages", "schema.org JSON-LD", "aggregator",
-      config={"detail_times": True, "pages": [{"path": "https://allevents.in/denver/all"}] +
+      config={"detail_times": True, "utc_stamp_is_local": True, "pages": [{"path": "https://allevents.in/denver/all"}] +
               [{"path": f"https://allevents.in/denver/all?page={p}"} for p in range(2, 9)] +
               [{"path": "https://allevents.in/denver/free", "free": True}] +
               [{"path": f"https://allevents.in/denver/{c}"} for c in
@@ -97,7 +97,7 @@ DENVER: list[Source] = [
       "HTML list", default_categories=["Arts & Exhibits"], default_address="1250 Bannock St, Denver, CO 80204"),
     S("botanicgardens", "Denver Botanic Gardens", "https://www.botanicgardens.org/events/public-events", "jsonld",
       "schema.org JSON-LD", config={"urls": ["https://www.botanicgardens.org/events/public-events",
-                                             "https://www.botanicgardens.org/events"], "naive_utc": True},
+                                             "https://www.botanicgardens.org/events"], "naive_utc": True, "link_by_name": True},
       default_categories=["Outdoors & Fitness"], default_venue="Denver Botanic Gardens",
       default_address="1007 York St, Denver, CO 80206"),
     S("fourmile", "Four Mile Historic Park", "https://www.fourmilepark.org", "tribe", "The Events Calendar REST API",

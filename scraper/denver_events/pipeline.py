@@ -144,7 +144,12 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             if ev.image and not ev.image.startswith(("http://", "https://")):
                 from urllib.parse import urljoin
                 ev.image = urljoin(ev.url or src.homepage, ev.image) if not ev.image.startswith("data:") else ""
-            ev.address = clean_address(ev.address or src.default_address)
+            if re.fullmatch(r"\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*", ev.address or ""):
+                ev.address = ""           # raw coordinates are not an address
+            own_venue = not ev.venue or not src.default_venue or ev.venue == src.default_venue \
+                or (src.default_venue.lower() in ev.venue.lower()) or (ev.venue.lower() in src.name.lower())
+            ev.address = clean_address(ev.address or (src.default_address if own_venue or src.kind != "venue" or
+                                                      src.default_venue == "" else ""))
             # "00:00" with no real end time is a placeholder for "time not given"
             if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
                     (ev.end is None or (ev.end.hour, ev.end.minute) in ((0, 0), (23, 59))):
@@ -158,6 +163,11 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
         ctx.warn(traceback.format_exc(limit=3))
     # within-source dedupe (same id)
     uniq = {ev.id: ev for ev in events}
+    # a link shared by several events is a schedule/home page, not the event's own page
+    from collections import Counter
+    url_counts = Counter(ev.url for ev in uniq.values())
+    for ev in uniq.values():
+        ev.generic_url = url_counts[ev.url] > 2 or ev.url.rstrip("/") == src.homepage.rstrip("/")
     return {"source": src, "events": list(uniq.values()), "error": error, "warnings": ctx.log[-8:],
             "duration": round(time.time() - t0, 2), "stats": ctx.stats}
 

@@ -11,6 +11,31 @@ from ..normalize import (TZ, clean_text, clean_title, combine, infer_year, now, 
 from .base import Ctx, iter_jsonld, soup
 
 
+_PRICE_CTX = re.compile(r"(ticket\s*prices?|tickets?|prices?|cost|fees?|admission|starts?\s+at|general\s+admission|"
+                        r"members?|non-?members?|adults?)\s*[:\-–]?\s*", re.I)
+
+
+def page_prices(text: str) -> tuple[float, float] | None:
+    """Prices stated on an event page ("Ticket Prices $40.00 to $159", "Cost: Members: $12 | Non-members: $15",
+    "Fee: $50/$55", "Starts at $25.22"). Only amounts near a price word count, so "$1M gala" or a
+    donation ask elsewhere on the page doesn't."""
+    vals = []
+    for m in _PRICE_CTX.finditer(text):
+        window = text[m.start(): m.end() + 90]
+        for v in re.findall(r"\$\s?(\d{1,4}(?:\.\d{2})?)", window):
+            vals.append(float(v))
+    vals = [v for v in vals if 0 < v < 2000]
+    return (min(vals), max(vals)) if vals else None
+
+
+def _detail_prices(ctx: Ctx, url: str) -> tuple[float, float] | None:
+    try:
+        return page_prices(soup(ctx.http.get(url, ttl=20 * 3600)).get_text(" ", strip=True))
+    except Exception as e:  # noqa: BLE001 - the listing is still useful without a price
+        ctx.warn(f"detail {url}: {e}")
+        return None
+
+
 def _txt(el) -> str:
     return el.get_text(" ", strip=True) if el else ""
 
@@ -104,10 +129,12 @@ def dcpa(ctx: Ctx, src: Source) -> Iterator[Event]:
             continue
         cats = [_txt(x) for x in c.select(".wpgb-block-1 .wpgb-block-term")]
         img = c.select_one("noscript img") or c.select_one("img")
+        pr = _detail_prices(ctx, a["href"])
         common = dict(source=src.key, title=clean_title(_txt(a)), url=a["href"], all_day=True,
                       description=_txt(c.select_one(".wpgb-block-6")), image=_img(img),
                       venue=_txt(c.select_one(".wpgb-block-5")) or "Denver Performing Arts Complex",
-                      address=src.default_address, categories=cats, price_text="")
+                      address=src.default_address, categories=cats, price_text="",
+                      price_min=pr[0] if pr else None, price_max=pr[1] if pr else None)
         if ed and (ed - sd).days <= 4:
             # a short engagement: list each date so later performances aren't hidden
             for i in range((ed - sd).days + 1):
@@ -137,9 +164,11 @@ def butterfly(ctx: Ctx, src: Source) -> Iterator[Event]:
         times = re.findall(r"\d{1,2}(?::\d{2})?\s*[ap]m", timetag, re.I)
         st = combine(d, parse_time(times[0]) if times else None)
         en = combine(d, parse_time(times[1])) if len(times) > 1 else None
+        pr = _detail_prices(ctx, a["href"]) if a else None
         yield Event(source=src.key, title=clean_title(title), start=st, end=en if en and en > st else None,
                     all_day=not times, url=a["href"] if a else src.homepage,
                     description=_txt(c.select_one(".card-event__description")), image=_img(c.select_one("img")),
+                    price_min=pr[0] if pr else None, price_max=pr[1] if pr else None,
                     venue="Butterfly Pavilion", address=src.default_address,
                     tags=[t for t in tags if t != timetag] + ([c.get("data-category")] if c.get("data-category") else []))
 
@@ -204,13 +233,24 @@ def clyffordstill(ctx: Ctx, src: Source) -> Iterator[Event]:
             if st and en and not m.group(3) and st > en:
                 st = parse_time(f"{h1}:{m1} {'am' if ap2.lower() == 'pm' else 'pm'}")
         start = combine(d, st)
-        yield Event(source=src.key, title=clean_title(_txt(a)), start=start,
+        title = clean_title(_txt(a))
+        pwyw = re.search(r"pay[\s-]+what|free\b", title, re.I)
+        pr = None if pwyw else _detail_prices(ctx, a["href"])
+        yield Event(source=src.key, title=title, start=start,
                     end=combine(d, en) if en and combine(d, en) > start else None, all_day=st is None,
                     url=a["href"], image=_img(b.select_one("img")), venue="Clyfford Still Museum",
-                    address=src.default_address)
+                    address=src.default_address, price_min=pr[0] if pr else None, price_max=pr[1] if pr else None)
 
 
 # --------------------------------------------------------------------------- Comedy clubs on the Improv platform
+
+def _isnum(x) -> bool:
+    try:
+        float(x)
+        return True
+    except (TypeError, ValueError):
+        return False
+
 
 def improv(ctx: Ctx, src: Source) -> Iterator[Event]:
     url = src.config.get("url", "https://improv.com/denver/calendar/")
@@ -226,22 +266,25 @@ def improv(ctx: Ctx, src: Source) -> Iterator[Event]:
         times = [parse_time(_txt(t)) for t in it.select(".times span")]
         bg = it.select_one(".bgimage")
         sold = "sold" in _txt(it.select_one(".status")).lower()
-        multi = re.search(r"\d+\s*shows?", _txt(it.select_one(".times")), re.I) or "-" in _txt(dd)
-        if multi or not any(times):
-            shows = []
-            try:
-                for o in iter_jsonld(ctx.http.get(f"https://improv.com{it['href']}", ttl=20 * 3600)):
-                    st = parse_dt(o.get("startDate"))
-                    if st:
-                        shows.append(st)
-            except Exception as e:  # noqa: BLE001
-                ctx.warn(f"improv detail {it['href']}: {e}")
-            for st in sorted(set(shows)):
+        shows: dict = {}
+        try:   # the comic's page has every show with its own price (JSON-LD)
+            for o in iter_jsonld(ctx.http.get(f"https://improv.com{it['href']}", ttl=20 * 3600)):
+                st = parse_dt(o.get("startDate"))
+                if st:
+                    offers = o.get("offers") or {}
+                    offers = offers if isinstance(offers, list) else [offers]
+                    ps = [float(x["price"]) for x in offers if isinstance(x, dict) and _isnum(x.get("price"))]
+                    ps += [float(x["lowPrice"]) for x in offers if isinstance(x, dict) and _isnum(x.get("lowPrice"))]
+                    shows[st] = (min(ps), max(ps)) if ps else None
+        except Exception as e:  # noqa: BLE001
+            ctx.warn(f"improv detail {it['href']}: {e}")
+        if shows:
+            for st, pr in sorted(shows.items()):
                 yield Event(source=src.key, source_id=f"{it.get('id')}-{st.isoformat()}", title=clean_title(title),
                             start=st, url=f"https://improv.com{it['href']}", image=(bg.get("data-src") if bg else "") or "",
-                            venue="Denver Improv", address=src.default_address, tags=["Sold out"] if sold else [])
-            if shows:
-                continue
+                            venue="Denver Improv", address=src.default_address, tags=["Sold out"] if sold else [],
+                            price_min=pr[0] if pr else None, price_max=pr[1] if pr else None)
+            continue
         for t in times or [None]:
             yield Event(source=src.key, source_id=f"{it.get('id')}-{t}", title=clean_title(title),
                         start=combine(d, t), all_day=t is None, url=f"https://improv.com{it['href']}",

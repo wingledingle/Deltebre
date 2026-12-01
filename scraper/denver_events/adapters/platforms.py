@@ -190,9 +190,12 @@ def rhp(ctx: Ctx, src: Source) -> Iterator[Event]:
         t = parse_time(show.group(1)) if show else parse_time(timetxt)
         start = combine(d, t)
         url = a["href"]
-        if (url, start) in seen:
+        venue_probe = card.select_one(".venueLink, .rhpVenueContent")
+        if not venue_probe and not show:
+            continue   # homepage slider copy: doors time only, no venue (the full card is listed too)
+        if (url, d) in seen:
             continue
-        seen.add((url, start))
+        seen.add((url, d))
         text = card.get_text(" ", strip=True)
         sub = card.select_one(".eventSubHeader, #evSubHead")
         tagline = card.select_one(".eventTagLine, .rhp-event__tagline--grid")
@@ -267,7 +270,7 @@ def nhl(ctx: Ctx, src: Source) -> Iterator[Event]:
         opp = " ".join(x for x in ((away.get("placeName") or {}).get("default"),
                                    (away.get("commonName") or {}).get("default")) if x) or away.get("abbrev", "TBD")
         yield Event(source=src.key, source_id=str(g["id"]), title=f"{cfg['name']} vs. {opp}", start=start,
-                    end=start + timedelta(hours=2.75),
+
                     url=f"https://www.nhl.com/gamecenter/{g['id']}",
                     description=f"{cfg['name']} host the {opp} at {(g.get('venue') or {}).get('default', 'Ball Arena')}."
                                 + (" Preseason." if g.get("gameType") == 1 else ""),
@@ -289,6 +292,6 @@ def mlb(ctx: Ctx, src: Source) -> Iterator[Event]:
             start = parse_dt(g.get("gameDate"))
             yield Event(source=src.key, source_id=str(g["gamePk"]),
                         title=f"Colorado Rockies vs. {g['teams']['away']['team']['name']}", start=start,
-                        end=start + timedelta(hours=3), url=f"https://www.mlb.com/gameday/{g['gamePk']}",
+                        url=f"https://www.mlb.com/gameday/{g['gamePk']}",
                         venue="Coors Field", address="2001 Blake St, Denver, CO 80205",
                         is_free=False, categories=["Sports"])

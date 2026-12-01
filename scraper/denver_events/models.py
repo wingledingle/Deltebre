@@ -40,6 +40,7 @@ class Event:
     price_type: str = "unknown"       # free | paid | unknown
     also_on: list[dict] = field(default_factory=list)
     ongoing_hint: bool = False
+    generic_url: bool = False   # the source's link is shared by many events (a schedule page, a homepage)
 
     def compute_id(self) -> str:
         # Stable across re-scrapes: prefer the source's own id; otherwise URL + date (not title or time,

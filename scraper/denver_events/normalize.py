@@ -191,9 +191,15 @@ def classify_price(ev: Event, src: Source) -> None:
             ev.is_free = (ev.price_max or ev.price_min) == 0
         elif text_says_free(ev.price_text) or text_says_free(ev.title):
             ev.is_free = True
-        elif re.search(r"\b(suggested\s+donation|pay\s+what\s+you\s+(can|wish))\b",
-                       f"{ev.price_text} {ev.description}", re.I):
+        elif re.search(r"\bfree\s+(?:to|for)\s+(?:\w+\s+){0,3}(students|members|kids|children|seniors|staff|veterans)\b",
+                       f"{ev.price_text} {ev.description}", re.I) and parse_prices(ev.description[:800]):
+            vals = parse_prices(ev.description[:800])          # "FREE to MSU students… Public: $12"
+            ev.price_min, ev.price_max, ev.is_free = min(vals), max(vals), False
+            ev.price_text = ev.price_text or f"${min(vals):g}+ (free for some groups)"
+        elif re.search(r"\b(suggested\s+donation|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want))\b",
+                       f"{ev.title} {ev.price_text} {ev.description}", re.I):
             ev.is_free = True
+            ev.price_text = ev.price_text or "Pay what you wish"
         elif re.search(r"\bfree\b", ev.description[:400], re.I) and text_says_free(ev.description[:400]) \
                 and not parse_prices(ev.description[:400]):
             ev.is_free = True
@@ -204,6 +210,8 @@ def classify_price(ev: Event, src: Source) -> None:
         elif src.default_free is not None:
             ev.is_free = src.default_free
             ev.price_inferred = True
+    if ev.is_free is None and any(str(c).strip().lower() in ("free event", "free events", "free") for c in ev.categories + ev.tags):
+        ev.is_free = True    # the source files it under a "Free" category
     if ev.is_free is True and ev.price_min not in (None, 0) and not text_says_free(ev.price_text) \
             and not re.search(r"\bfree (day|admission|entry|event|night|show|concert)\b|^free\b", ev.title, re.I):
         ev.is_free = False
@@ -385,6 +393,14 @@ def title_similar(a: Event, b: Event) -> bool:
     return bool(small) and small <= big and sum(len(w) for w in small) >= 6
 
 
+def _sports_title(t: str) -> bool:
+    return bool(re.search(r"\b(nuggets|avalanche|broncos|rockies|rapids|pioneers)\b.*\bvs?\b|\bvs?\b.*\b(nuggets|avalanche|broncos|rockies|rapids|pioneers)\b", t, re.I))
+
+
+def _generic(t: str) -> bool:
+    return len([w for w in _STOP.sub(" ", norm_title(t)).split() if len(w) > 2]) < 3
+
+
 def is_duplicate(a: Event, b: Event) -> bool:
     if a.source == b.source and a.source_id and b.source_id and a.source_id != b.source_id:
         return False   # one source listing two distinct occurrences
@@ -392,10 +408,14 @@ def is_duplicate(a: Event, b: Event) -> bool:
     if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) <= 600:
         from difflib import SequenceMatcher
         specific = len([w for w in _STOP.sub(" ", norm_title(a.title)).split() if len(w) > 2]) >= 3
-        if specific and SequenceMatcher(None, norm_title(a.title), norm_title(b.title)).ratio() >= 0.9:
-            return True   # generic titles ("Trivia Night") still need a matching venue below
+        if specific and SequenceMatcher(None, norm_title(a.title), norm_title(b.title)).ratio() >= 0.9 \
+                and (venues_compatible(a, b) or _sports_title(a.title)):
+            return True   # e.g. "Avalanche v Stars" at "Pepsi Center" vs "Ball Arena"
     if not venues_compatible(a, b):
         return False   # e.g. two different "Trivia Night"s on the same day
+    if bool(a.venue) != bool(b.venue) and _generic(a.title) and \
+            (a.all_day or b.all_day or abs((a.start - b.start).total_seconds()) > 600):
+        return False   # a venue-less "Open Mic" would otherwise match every open mic in town
     if dedupe_key(a) == dedupe_key(b):
         return times_compatible(a, b) or a.ongoing_hint or b.ongoing_hint
     return times_compatible(a, b) and title_similar(a, b) and (
@@ -415,6 +435,10 @@ def _absorb(best: Event, other: Event) -> None:
             setattr(best, f, getattr(other, f))
     if len(other.description) > len(best.description) * 2 and len(other.description) > 80:
         best.description = other.description
+    if getattr(best, "generic_url", False) and other.url and not getattr(other, "generic_url", False):
+        best.ticket_url = best.ticket_url or best.url
+        best.url = other.url          # e.g. a team's season-schedule page -> this game's own page
+        best.generic_url = False
     if best.lat is None and other.lat is not None:
         best.lat, best.lng = other.lat, other.lng
     if best.all_day and not other.all_day and best.start.date() == other.start.date():
@@ -467,14 +491,27 @@ def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[
             vt = sorted(_venue_tokens(canonical_venue(ev.venue)))
             if vt:   # same venue, same day: always compare
                 blocks.setdefault("v:" + " ".join(vt[:3]), []).append(i)
+        # Clusters are built around a representative (the most authoritative record first), and a record
+        # joins only if it matches that representative. Union-find would chain A~B~C into one event even when
+        # A and C are different events (an open mic at two venues bridged by a venue-less listing).
+        cands: dict[int, set[int]] = {}
         for idxs in blocks.values():
             if len(idxs) > 60:
                 continue  # too generic a word to be useful
-            for x in range(len(idxs)):
-                for y in range(x + 1, len(idxs)):
-                    a, b = idxs[x], idxs[y]
-                    if find(a) != find(b) and is_duplicate(day_events[a], day_events[b]):
-                        parent[find(a)] = find(b)
+            for x in idxs:
+                cands.setdefault(x, set()).update(i for i in idxs if i != x)
+        order = sorted(range(n), key=lambda i: (priority.get(day_events[i].source, 0), completeness(day_events[i])),
+                       reverse=True)
+        rep_of: dict[int, int] = {}
+        for i in order:
+            if i in rep_of:
+                continue
+            rep_of[i] = i
+            for j in sorted(cands.get(i, ()), key=lambda j: order.index(j)):
+                if j not in rep_of and is_duplicate(day_events[i], day_events[j]):
+                    rep_of[j] = i
+        for i, r in rep_of.items():
+            parent[i] = r
         clusters: dict[int, list[Event]] = {}
         for i, ev in enumerate(day_events):
             clusters.setdefault(find(i), []).append(ev)
@@ -492,6 +529,16 @@ def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[
             best.price_type = "free" if best.is_free is True else "paid" if best.is_free is False else "unknown"
             out.append(best)
     return out
+
+
+def _same_title(a: Event, b: Event) -> bool:
+    """Stricter than title_similar: the one-day record may not add distinguishing words
+    ("Blossoms of Light Sensory-Friendly Night" is its own event, not a copy of "Blossoms of Light")."""
+    from difflib import SequenceMatcher
+    ta = set(_STOP.sub(" ", _full_norm(a.title)).split())
+    tb = set(_STOP.sub(" ", _full_norm(b.title)).split())
+    extra = {w for w in (tb - ta) if len(w) > 2 and not w.isdigit()}
+    return not extra or SequenceMatcher(None, _full_norm(a.title), _full_norm(b.title)).ratio() >= 0.9
 
 
 def absorb_into_ongoing(events: list[Event], priority: dict[str, int]) -> list[Event]:
@@ -515,8 +562,8 @@ def absorb_into_ongoing(events: list[Event], priority: dict[str, int]) -> list[E
         for w in words:
             for o in by_word.get(w, []):
                 if o.start.date() <= e.start.date() <= o.end.date() and venues_compatible(o, e) \
-                        and (bool(_venue_tokens(o.venue) & _venue_tokens(e.venue)) or title_similar(o, e)) \
-                        and title_similar(o, e):
+                        and _same_title(o, e) \
+                        and not (e.ticket_url and o.ticket_url and e.ticket_url != o.ticket_url and e.price_min):
                     target = o
                     break
             if target:

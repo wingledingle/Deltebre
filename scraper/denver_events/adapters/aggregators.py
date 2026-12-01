@@ -111,11 +111,24 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
                 details[eid] = d
     ctx.stats["detail_pages"] = len(details)
 
+    collapsed: set = set()
     for (eid, occ), e in listings.items():
         det = details.get(eid) or {}
         start = parse_dt(e.get("tz_adjusted_begin_time")) or parse_dt(occ)
         if not start:
             continue
+        if det.get("event_type") == "multi_day" and occ:
+            dow = det.get("repeat_dow")
+            if dow is not None:
+                # Do303's daily listing shows weekly events every day; keep only the real weekday (0 = Sunday)
+                if (parse_dt(occ).date().weekday() + 1) % 7 != int(dow):
+                    continue
+            else:
+                # a continuous run: one record spanning it, not one per day
+                if eid in collapsed:
+                    continue
+                collapsed.add(eid)
+                e = dict(e, tags_run=True)
         if occ and start.date().isoformat() != occ:   # recurring/multi-day occurrence
             start = combine(parse_dt(occ).date(), start.timetz().replace(tzinfo=None))
         v = e.get("venue") or {}
@@ -143,6 +156,11 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
         end = parse_dt(e.get("tz_adjusted_end_time"))
         if end and end.date() != start.date() and end - start > timedelta(hours=18):
             end = None
+        if e.get("tags_run") and det.get("end_date"):
+            first = parse_dt(det.get("begin_date"))
+            if first and first.date() < start.date():
+                start = combine(max(first.date(), ctx.start.date()), start.timetz().replace(tzinfo=None))
+            end = combine(parse_dt(det["end_date"]).date(), None).replace(hour=23, minute=0)
         yield Event(
             source=src.key, source_id=f"{eid}-{occ}", title=clean_title(e.get("title", "")), start=start, end=end,
             url=f"https://do303.com{e['permalink']}", description=clean_text(det.get("description") or ""),
@@ -151,7 +169,8 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
             lat=sv.get("latitude"), lng=sv.get("longitude"),
             is_free=is_free, price_inferred=inferred, price_text=info, ticket_url=tix_url, age_restriction=age,
             categories=[e.get("category")] if e.get("category") else [],
-            tags=list(e.get("genres") or []) + (["doors"] if det.get("show_doors") else []),
+            tags=list(e.get("genres") or []) + (["doors"] if det.get("show_doors") else [])
+            + (["run"] if e.get("tags_run") else []),
         )
 
 
@@ -180,6 +199,7 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
         weeks.append((d, min(d + timedelta(days=6), ctx.end.date())))
         d += timedelta(days=7)
     jobs = [(facet, free, w) for facet, free in (("free--events", True), ("paid--events", False)) for w in weeks]
+    found: list[Event] = []
     for facet, free, (w0, w1) in jobs:
         for page in range(1, src.config.get("max_pages_per_week", 12) + 1):
             try:
@@ -202,7 +222,7 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                 tags = [t.get("display_name") for t in e.get("tags", []) if t.get("prefix") in
                         ("EventbriteCategory", "EventbriteSubCategory", "EventbriteFormat")]
                 img = (e.get("image") or {}).get("url") or ((e.get("image") or {}).get("original") or {}).get("url", "")
-                yield Event(
+                found.append(Event(
                     source=src.key, source_id=str(e.get("id")), title=clean_title(e.get("name", "")), start=st,
                     end=parse_dt(f"{e.get('end_date')} {e.get('end_time') or '23:59'}") if e.get("end_date") else None,
                     url=e.get("url", ""), description=clean_text(e.get("summary") or e.get("full_description")),
@@ -210,10 +230,40 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                     address=", ".join(x for x in (a.get("address_1"), a.get("city"), a.get("region"), a.get("postal_code")) if x),
                     lat=_f(a.get("latitude")), lng=_f(a.get("longitude")),
                     is_free=free, ticket_url=e.get("tickets_url") or e.get("url", ""), tags=[t for t in tags if t],
-                )
+                ))
             pg = evs.get("pagination") or {}
             if not results or page >= (pg.get("page_count") or 0):
                 break
+
+    # The search results carry no prices; each event page has them in JSON-LD (lowPrice/highPrice).
+    def price_of(ev: Event):
+        try:
+            for o in iter_jsonld(ctx.http.get(ev.url, ttl=20 * 3600)):
+                offers = o.get("offers")
+                offers = offers if isinstance(offers, list) else [offers] if offers else []
+                ps = []
+                for of in offers:
+                    if isinstance(of, dict):
+                        for k in ("lowPrice", "highPrice", "price"):
+                            try:
+                                ps.append(float(of[k]))
+                            except (KeyError, TypeError, ValueError):
+                                pass
+                if ps:
+                    return min(ps), max(ps)
+        except Exception as e:  # noqa: BLE001
+            ctx.warn(f"eventbrite price {ev.url}: {e}")
+        return None
+
+    paid = [ev for ev in found if ev.is_free is False and ev.url and within(ctx, ev)]
+    with ThreadPoolExecutor(src.config.get("detail_workers", 6)) as ex:
+        for ev, pr in zip(paid, ex.map(price_of, paid)):
+            if pr:
+                ev.price_min, ev.price_max = pr
+                if pr[1] == 0:
+                    ev.is_free = True
+    ctx.stats["price_pages"] = len(paid)
+    yield from found
 
 
 def _f(x):
@@ -255,8 +305,13 @@ def jsonld_pages(ctx: Ctx, src: Source) -> Iterator[Event]:
         def enrich(ev):
             try:
                 for o in iter_jsonld(ctx.http.get(ev.url, ttl=20 * 3600)):
+                    sd = o.get("startDate")
+                    if src.config.get("utc_stamp_is_local") and isinstance(sd, str) and re.search(r"(\+00:00|Z)$", sd):
+                        # AllEvents labels Denver wall-clock times as UTC ("17:00+00:00" for a 5 pm event)
+                        o = dict(o, startDate=re.sub(r"(\+00:00|Z)$", "", sd),
+                                 endDate=re.sub(r"(\+00:00|Z)$", "", o["endDate"]) if isinstance(o.get("endDate"), str) else None)
                     d = event_from_jsonld(o, src)
-                    if d and not d.all_day and d.start.date() == ev.start.date():
+                    if d and not d.all_day and within(ctx, d):   # the event page is more specific than the listing
                         ev.start, ev.end, ev.all_day = d.start, d.end, False
                         ev.title = d.title or ev.title
                         ev.venue, ev.address = ev.venue or d.venue, ev.address or d.address
@@ -306,6 +361,8 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                 price = tix.get_text(" ", strip=True) if tix else ""
                 occ = (it.select_one(".event-occurrences") or it).get_text(" ", strip=True)
                 t = parse_time(occ)
+                tm = re.findall(r"\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?", occ, re.I)
+                t_end = parse_time(tm[1]) if len(tm) > 1 else None
                 loc = it.select_one(".event-location-name")
                 addr = it.select_one(".event-location-address")
                 img = it.select_one("img[src]")
@@ -313,6 +370,7 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                 yield Event(
                     source=src.key, source_id=f"{a['href']}#{d}", title=clean_title(a.get_text()),
                     start=combine(d, t), all_day=t is None, url=a["href"],
+                    end=combine(d, t_end) if t and t_end and combine(d, t_end) > combine(d, t) else None,
                     image=img["src"] if img else "", venue=loc.get_text(" ", strip=True) if loc else "",
                     address=addr.get_text(" ", strip=True).lstrip(", ") if addr else "",
                     description=occ if recurring else "", tags=["recurring"] if recurring else [],

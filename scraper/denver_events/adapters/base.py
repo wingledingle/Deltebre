@@ -101,7 +101,8 @@ def _offers(o) -> tuple[Optional[float], Optional[float], str, str, Optional[boo
 def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
     title = clean_title(o.get("name") or "")
     sd = o.get("startDate")
-    if isinstance(sd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?(Z|\+00:00)", sd):
+    if isinstance(sd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T00:00:00(\.0+)?(Z|\+00:00)", sd) \
+            and not src.config.get("naive_utc"):
         sd = sd[:10]   # "2026-12-03T00:00:00+00:00" means "Dec 3", not "Dec 2, 5 pm Denver"
         o = dict(o, startDate=sd)
     start = parse_dt(sd)
@@ -159,7 +160,7 @@ def _ld_event(o: dict, src: Source) -> Optional[Event]:
         if cfg["home_team"].lower() not in home.lower():
             return None
         ev.title = f"{home} vs. {away}"
-        ev.end = ev.end or ev.start + timedelta(hours=cfg.get("hours", 3))
+        # no invented end time: leagues publish start times only
         ev.all_day = False
         ev.categories = ["Sports"]
     return ev
@@ -172,8 +173,18 @@ def jsonld(ctx: Ctx, src: Source) -> Iterator[Event]:
     urls = list(cfg.get("urls", []))
     seen = set()
     for u in urls:
-        for o in iter_jsonld(ctx.http.get(u)):
+        html = ctx.http.get(u)
+        links = {}
+        if cfg.get("link_by_name"):   # JSON-LD without URLs: use the card link whose text is the event name
+            for a in soup(html).select("a[href]"):
+                links.setdefault(a.get_text(" ", strip=True).lower(), a["href"])
+        for o in iter_jsonld(html):
             ev = _ld_event(o, src)
+            if ev and links and (not ev.url or ev.url == turl_of(o)):
+                href = links.get(ev.title.lower())
+                if href:
+                    from urllib.parse import urljoin
+                    ev.url = urljoin(u, href)
             if ev and (ev.url, ev.start) not in seen:
                 seen.add((ev.url, ev.start))
                 yield ev
@@ -193,6 +204,10 @@ def jsonld(ctx: Ctx, src: Source) -> Iterator[Event]:
                     yield ev
             if not new:
                 break
+
+
+def turl_of(o: dict) -> str:
+    return _offers(o)[2]
 
 
 def within(ctx: Ctx, ev: Event) -> bool:

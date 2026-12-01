@@ -209,7 +209,7 @@ def test_clyfford_bare_start_time_takes_correct_half_day():
             '<small>Sat, Dec 12, 2026 10:30 - 12:30 PM MST</small></div>'
             '<div class="recent-news-box"><h4><a href="https://x/b">Evening Talk</a></h4>'
             '<small>Sat, Dec 12, 2026 06:00 - 08:00 PM MST</small></div>')
-    ctx = SimpleNamespace(http=SimpleNamespace(get=lambda u: html))
+    ctx = SimpleNamespace(http=SimpleNamespace(get=lambda u, **kw: html), warn=lambda m: None)
     out = {e.title: (e.start.hour, e.start.minute, e.end.hour) for e in venues.clyffordstill(ctx, SRC)}
     assert out == {"Maker Mornings": (10, 30, 12), "Evening Talk": (18, 0, 20)}
 
@@ -282,3 +282,46 @@ def test_audit3_junk_and_online():
         assert JUNK.search(t), t
     assert ONLINE.search("Canvas Basics Webinar")
     assert not JUNK.search("Staff Picks: Holiday Reads")
+
+
+# ---- accuracy-audit regressions
+def test_page_prices_from_detail_text():
+    from denver_events.adapters.venues import page_prices
+    assert page_prices("Buell Theatre TICKET PRICES $40.00 – $159") == (40.0, 159.0)
+    assert page_prices("Cost: Members: $12 | Non-members: $15 More information") == (12.0, 15.0)
+    assert page_prices("Fee: $50/$55") == (50.0, 55.0)
+    assert page_prices("Raised $1,000,000 last year for the arts") is None
+
+
+def test_pay_what_you_wish_hyphenated_is_free():
+    e = ev(title="December Pay-What-You-Wish Day")
+    classify_price(e, SRC)
+    assert e.price_type == "free"
+
+
+def test_free_for_students_but_public_pays():
+    e = ev(title="Mariachi Concert", description="FREE to MSU Denver students with ID. General Public Tickets: $12")
+    classify_price(e, Source("m", "M", "", "x", "x", default_free=True))
+    assert e.price_type == "paid" and e.price_min == 12
+
+
+def test_same_start_different_venues_not_merged():
+    a = ev(source="dairyblock", title="Geeks Who Drink | Trivia Night Live", venue="Milk Market")
+    b = ev(source="do303", title="Geeks Who Drink Trivia Night Live", venue="Spangalang Brewery")
+    assert len(merge_duplicates([a, b], {})) == 2
+
+
+def test_merges_do_not_chain_through_a_venueless_listing():
+    a = ev(source="swallowhill", source_id="1", title="Open Mic Night", venue="Swallow Hill Music")
+    bridge = ev(source="westword", title="Open Mic Night", venue="")
+    c = ev(source="do303", title="Open Mic Night", venue="Monkey Barrel", source_id="2")
+    out = merge_duplicates([a, bridge, c], {"swallowhill": 3})
+    assert not any({x.source for x in [o] + []} == {"swallowhill"} and any(s["source"] == "do303" for s in o.also_on) for o in out)
+
+
+def test_ongoing_does_not_swallow_a_distinct_special_night():
+    from denver_events.normalize import absorb_into_ongoing
+    run = ev(source="visitdenver", title="Blossoms of Light", venue="Denver Botanic Gardens",
+             start=datetime(2026, 11, 20, tzinfo=TZ), end=datetime(2027, 1, 3, tzinfo=TZ))
+    special = ev(source="allevents", title="Blossoms of Light Sensory-Friendly Night", venue="Denver Botanic Gardens")
+    assert len(absorb_into_ongoing([run, special], {})) == 2
