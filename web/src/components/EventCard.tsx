@@ -68,18 +68,18 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
   const meta = catMeta(e.categories[0]);
   const CatIcon = meta.icon;
   return (
-    <article className="group card relative flex flex-col overflow-hidden transition-all focus-within:ring-2 focus-within:ring-brand-500 hover:-translate-y-0.5 hover:shadow-lift">
-      <div className="relative aspect-[16/9] overflow-hidden bg-stone-100 dark:bg-ink-800">
+    <article className="group card relative flex flex-row overflow-hidden transition-all sm:flex-col focus-within:ring-2 focus-within:ring-brand-500 hover:-translate-y-0.5 hover:shadow-lift">
+      <div className="relative w-28 shrink-0 self-stretch overflow-hidden bg-stone-100 dark:bg-ink-800 sm:aspect-[16/9] sm:w-auto sm:self-auto">
         <EventImage e={e} className="transition-transform duration-500 group-hover:scale-[1.04]" />
-        <div className="absolute inset-x-0 top-0 flex items-start justify-between p-2.5">
-          <PriceBadge e={e} />
+        <div className="absolute inset-0 flex items-start justify-between gap-1 p-1.5 sm:bottom-auto sm:p-2.5">
+          <PriceBadge e={e} className="max-sm:absolute max-sm:bottom-1.5 max-sm:left-1.5 max-sm:!px-2 max-sm:!py-0.5 max-sm:text-[11px]" />
           <button
             type="button"
             aria-label={saved ? "Remove from saved" : "Save event"}
             aria-pressed={saved}
             onClick={(ev) => { ev.stopPropagation(); onSave(e); }}
             className={clsx(
-              "relative z-10 grid h-8 w-8 place-items-center rounded-full backdrop-blur transition",
+              "relative z-10 ml-auto grid h-8 w-8 place-items-center rounded-full backdrop-blur transition",
               saved ? "bg-brand-500 text-white" : "bg-black/35 text-white opacity-90 hover:bg-black/55",
             )}
           >
@@ -87,7 +87,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
           </button>
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-2 p-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 p-3 sm:gap-2 sm:p-4">
         <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
           <CatIcon size={13} className={meta.hue} />
           <span className={meta.hue}>{e.categories[0] || "Event"}</span>
@@ -95,7 +95,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
             <span className="truncate font-medium normal-case tracking-normal text-stone-500 dark:text-stone-400">· {e.categories.slice(1, 3).join(", ")}</span>
           )}
         </div>
-        <h3 className="line-clamp-2 font-display text-[17px] font-bold leading-snug text-stone-900 dark:text-white">
+        <h3 className="line-clamp-2 font-display text-[15px] font-bold sm:text-[17px] leading-snug text-stone-900 dark:text-white">
           <a
             href={eventHref(e.id)}
             onClick={(ev) => {
@@ -108,7 +108,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
             {e.title}
           </a>
         </h3>
-        <div className="mt-auto space-y-1 pt-1 text-sm text-stone-600 dark:text-stone-400">
+        <div className="mt-auto space-y-0.5 pt-0.5 text-[13px] text-stone-600 dark:text-stone-400 sm:space-y-1 sm:pt-1 sm:text-sm">
           <p className="flex items-center gap-1.5">
             <Clock size={14} className="shrink-0 text-stone-500 dark:text-stone-400" />
             <span className="truncate">
@@ -123,7 +123,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
             </p>
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs text-stone-500 dark:text-stone-400 dark:border-ink-800">
+        <div className="hidden items-center justify-between border-t border-stone-100 pt-2.5 text-xs sm:flex text-stone-500 dark:text-stone-400 dark:border-ink-800">
           <span className="truncate">via {sourceName(e.source)}</span>
           {e.also_on.length > 0 && (
             <span className="flex shrink-0 items-center gap-1" title={e.also_on.map((a) => sourceName(a.source)).join(", ")}>

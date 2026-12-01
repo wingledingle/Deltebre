@@ -133,6 +133,14 @@ const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); c
   await ax.click('article >> nth=0 >> h3 a'); await ax.waitForTimeout(900);
   await axeRun(ax, 'event detail panel');
   await ax.goto(`${BASE}/?view=sources`); await ax.waitForSelector('table'); await axeRun(ax, 'sources page');
+  let axm = await mk({ ...devices['iPhone 14'] });
+  await axm.goto(`${BASE}/?from=${day}&to=${day}`); await axm.waitForSelector('article'); await axm.waitForTimeout(1200);
+  await axeRun(axm, 'phone width (iPhone 14)');
+  const firstTop = await axm.evaluate(() => document.querySelector('article').getBoundingClientRect().top);
+  check('Phone: an event is visible on the first screen', firstTop < 664 - 40, `first card top ${Math.round(firstTop)}px`);
+  await axm.goto(`${BASE}/?event=..%2Fhealth`); await axm.waitForTimeout(1500);
+  const alive = await axm.evaluate(() => !!document.querySelector('h1') && !document.querySelector('[role=alert]'));
+  check('Crafted ?event= link does not crash the app', alive);
   let axd = await mk({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
   await axd.goto(`${BASE}/?from=${day}&to=${day}`); await axd.waitForSelector('article'); await axd.waitForTimeout(1200);
   await axeRun(axd, 'day view, dark');

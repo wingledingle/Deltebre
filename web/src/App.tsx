@@ -17,7 +17,7 @@ const DEFAULTS = {
   neighborhood: "", time_of_day: "", sort: "time", event: "", layout: "list",
 };
 const PAGE = 48;
-const BUCKETS = ["All day", "Morning", "Afternoon", "Evening", "Late night"] as const;
+const BUCKETS = ["Morning", "Afternoon", "Evening", "Late night", "All day"] as const;
 
 /** Denver's current date, re-checked every minute so a tab left open past midnight rolls over. */
 function useToday() {
@@ -41,11 +41,20 @@ export default function App() {
   const [shown, setShown] = useState(PAGE);
   const [selected, setSelected] = useState<EventItem | null>(null);
   const [showAllOngoing, setShowAllOngoing] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);   // phones: collapsed so events show on the first screen
   const [gone, setGone] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const q = useDebounced(search, 300);
 
   useEffect(() => { api.facets().then(setFacets).catch(() => {}); }, []);
+  const [updated, setUpdated] = useState<string>("");
+  useEffect(() => {
+    fetch("/api/health").then((r) => r.json()).then((h) => {
+      if (typeof h.data_age_hours !== "number") return;
+      const a = h.data_age_hours;
+      setUpdated(a < 1 ? "updated within the hour" : a < 48 ? `updated ${Math.round(a)}h ago` : `updated ${Math.round(a / 24)} days ago`);
+    }).catch(() => {});
+  }, []);
   useEffect(() => { if (q !== state.q) setState({ q }, true); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSearch(state.q); }, [state.q]);
   useEffect(() => setShown(PAGE), [state.from, state.to, state.price, state.category, state.source, state.q, state.neighborhood, state.time_of_day, state.sort]);
@@ -81,8 +90,9 @@ export default function App() {
     if (selected?.id === state.event) return;
     const local = events.data?.events.find((e) => e.id === state.event) || favs[state.event];
     if (local) setSelected(local);
-    else fetch(`/api/events/${state.event}`).then((r) => (r.ok ? r.json() : null)).then((e) => {
-      if (e) setSelected(e);
+    else if (!/^[a-f0-9]{8,40}$/.test(state.event)) { setGone(true); setState({ event: "" }, true); }
+    else fetch(`/api/events/${encodeURIComponent(state.event)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((e) => {
+      if (e && typeof e.id === "string" && typeof e.title === "string" && Array.isArray(e.categories)) setSelected(e);
       else { setGone(true); setState({ event: "" }, true); }   // shared link to an event that's no longer listed
     });
   }, [state.event, events.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -218,6 +228,7 @@ export default function App() {
                   state.view === n.v ? "bg-stone-900 text-white dark:bg-white dark:text-ink-950" : "text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-ink-850",
                 )}
                 aria-current={state.view === n.v ? "page" : undefined}
+                aria-label={n.badge ? `${n.label} (${n.badge})` : n.label}
               >
                 <n.icon size={16} /> <span className="hidden md:inline">{n.label}</span>
                 {!!n.badge && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand-500 px-1 text-[10px] font-bold text-white">{n.badge}</span>}
@@ -250,14 +261,14 @@ export default function App() {
       {state.view === "events" && (
         <main className="mx-auto max-w-7xl px-4 pb-24">
           {/* -------------------------------------------------------------- hero */}
-          <section className="pb-4 pt-6 sm:pt-8">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-400">
-              <Sparkles size={15} /> Denver, CO · {facets ? `${facets.sources_live} live sources` : "Dozens of sources"}, refreshed daily · times in Mountain Time
+          <section className="pb-3 pt-4 sm:pb-4 sm:pt-8">
+            <p className="hidden items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-400 sm:flex">
+              <Sparkles size={15} /> Denver, CO · {facets ? `${facets.sources_live} live sources` : "Dozens of sources"}{updated ? ` · ${updated}` : ""} · times in Mountain Time
             </p>
-            <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-5xl">
+            <h1 className="mt-1 font-display text-[26px] font-extrabold leading-tight tracking-tight sm:text-5xl">
               {headline}
             </h1>
-            <p className="mt-2 text-stone-600 dark:text-stone-400" aria-live="polite">
+            <p className="mt-1 text-stone-600 dark:text-stone-400 sm:mt-2" aria-live="polite">
               {events.loading && !events.data ? "Finding everything happening…" : (
                 <>
                   <b className="text-stone-900 dark:text-white">{datedTotal.toLocaleString()}</b> events
@@ -277,13 +288,13 @@ export default function App() {
           {searching && (
             <p className="mb-3 text-sm text-stone-500 dark:text-stone-400">Searching the next 60 days. Pick a single day to narrow it down.</p>
           )}
-          <div className="space-y-4">
+          <div className="space-y-3 sm:space-y-4">
             <DateStrip today={TODAY} from={query.from} to={query.to} counts={counts} maxDay={facets?.range.max}
               onChange={(from, to) => setState({ from, to })} />
             <FilterBar query={query} facets={facets} onChange={(p) => setState(p as Partial<typeof DEFAULTS>)} />
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 sm:mt-5 sm:gap-3">
             <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-900" role="tablist" aria-label="Layout">
               {[{ v: "list", label: "List", icon: LayoutGrid }, { v: "map", label: "Map", icon: MapIcon }].map((t) => (
                 <button key={t.v} role="tab" aria-selected={state.layout === t.v} onClick={() => setState({ layout: t.v })}
@@ -297,34 +308,59 @@ export default function App() {
               {query.sort !== "near" && (
                 <button className="chip" onClick={() => setState({ sort: "near" })}><Navigation size={14} /> Near me</button>
               )}
-              <a className="chip" href={feedUrl(query)} title="Subscribe in Google Calendar, Apple Calendar or Outlook; it updates automatically">
-                <CalendarPlus size={14} /> Subscribe to this view
-              </a>
+              {hasFilter(query) ? (
+                <a className="chip" href={feedUrl(query)} title="Subscribe in Google Calendar, Apple Calendar or Outlook; it updates automatically">
+                  <CalendarPlus size={14} /> Subscribe<span className="hidden sm:inline"> to these filters</span>
+                </a>
+              ) : (
+                <span className="chip cursor-help opacity-70" title="Pick a price, category, neighborhood or search first — the whole city is too much for one calendar">
+                  <CalendarPlus size={14} /> Subscribe<span className="hidden sm:inline"> (add a filter first)</span>
+                </span>
+              )}
             </div>
           </div>
           {query.sort === "near" && (geoError || !here) && (
-            <p className="mt-3 text-sm text-stone-500 dark:text-stone-400" role="status">{geoError || "Finding your location…"}</p>
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-stone-500 dark:text-stone-400" role="status">
+              {geoError || "Finding your location…"}
+              {geoError && (
+                <>
+                  <button className="font-semibold text-brand-700 underline dark:text-brand-400" onClick={() => { setGeoError(""); setHere(null); setState({ sort: "time" }); setTimeout(() => setState({ sort: "near" }), 0); }}>Try again</button>
+                  <button className="font-semibold text-brand-700 underline dark:text-brand-400" onClick={() => { setGeoError(""); setState({ sort: "time" }); }}>Sort by time</button>
+                </>
+              )}
+            </p>
           )}
 
           {events.error && (
             <div className="mt-8 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-              Couldn't load events: {events.error}
+              {/failed to fetch|network/i.test(events.error)
+                ? "You're offline or the server can't be reached. Check your connection and try again."
+                : `Couldn't load events: ${events.error}`}
             </div>
           )}
 
           {state.layout === "map" && events.data && (
             <Suspense fallback={<div className="skeleton mt-6 h-[68vh] min-h-[420px] rounded-2xl" aria-label="Loading map" />}>
-              <MapView events={[...dated, ...ongoing]} onOpen={open} userLocation={here} />
+              <MapView events={[...dated, ...ongoing]} onOpen={open} userLocation={here}
+                total={events.data.total} truncated={events.data.truncated} />
             </Suspense>
           )}
 
           {/* ---------------------------------------------------------- ongoing rail */}
           {state.layout !== "map" && ongoing.length > 0 && (
-            <section className="mt-8">
-              <h2 className="mb-3 flex items-baseline gap-2 font-display text-xl font-bold">
-                Ongoing & multi-day <span className="text-sm font-medium text-stone-500 dark:text-stone-400">{ongoing.length}</span>
+            <section className="mt-6 sm:mt-8">
+              <h2 className="mb-3 font-display text-xl font-bold">
+                <button
+                  className="flex w-full items-baseline gap-2 text-left sm:pointer-events-none"
+                  aria-expanded={railOpen}
+                  aria-controls="ongoing-rail"
+                  onClick={() => setRailOpen((o) => !o)}
+                >
+                  Ongoing & multi-day <span className="text-sm font-medium text-stone-500 dark:text-stone-400">{ongoing.length}</span>
+                  <span className="ml-auto text-sm font-semibold text-brand-700 dark:text-brand-400 sm:hidden">{railOpen ? "Hide" : "Show"}</span>
+                </button>
               </h2>
-              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
+              <div id="ongoing-rail" className={clsx("-mx-4 gap-3 overflow-x-auto px-4 pb-2 no-scrollbar sm:flex", railOpen ? "flex" : "hidden")}>
                 {(showAllOngoing ? ongoing : ongoing.slice(0, 10)).map((e) => <EventRow key={e.id} e={e} onOpen={open} sourceName={sourceName} />)}
                 {ongoing.length > 10 && (
                   <button onClick={() => setShowAllOngoing((v) => !v)} className="btn-ghost w-40 shrink-0 self-stretch">
@@ -437,4 +473,8 @@ function CalendarActions({ ids }: { ids: string[] }) {
       </button>
     </div>
   );
+}
+
+function hasFilter(q: Query) {
+  return q.price !== "all" || q.category.length > 0 || q.source.length > 0 || !!q.q || !!q.neighborhood || !!q.time_of_day;
 }

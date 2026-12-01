@@ -55,7 +55,7 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2 sm:space-y-3">
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
         {quick.map((q) => (
           <button key={q.label} onClick={() => onChange(q.f, q.t)} className={clsx("chip", from === q.f && to === q.t && "chip-on")}>
@@ -119,7 +119,7 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
                 tabIndex={d === (days.includes(from) ? from : today) ? 0 : -1}
                 onClick={() => onChange(d, d)}
                 className={clsx(
-                  "group relative flex w-[62px] shrink-0 flex-col items-center rounded-2xl border px-1 pb-2 pt-1.5 transition",
+                  "group relative flex w-[58px] shrink-0 flex-col items-center rounded-2xl border px-1 pb-1.5 pt-1 transition sm:w-[62px] sm:pb-2 sm:pt-1.5",
                   active
                     ? "border-stone-900 bg-stone-900 text-white dark:border-white dark:bg-white dark:text-ink-950"
                     : "border-stone-200 bg-white hover:border-stone-300 dark:border-ink-800 dark:bg-ink-900 dark:hover:border-ink-700",

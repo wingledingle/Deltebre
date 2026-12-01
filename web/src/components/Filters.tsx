@@ -67,11 +67,13 @@ export function FilterBar({ query, facets, onChange }: Props) {
     onChange({ category: query.category.includes(c) ? query.category.filter((x) => x !== c) : [...query.category, c] });
   const toggleSrc = (s: string) =>
     onChange({ source: query.source.includes(s) ? query.source.filter((x) => x !== s) : [...query.source, s] });
+  const [more, setMore] = useState(false);
+  const moreCount = query.source.length + (query.neighborhood ? 1 : 0) + (query.time_of_day ? 1 : 0) + (query.sort !== "time" ? 1 : 0);
   const activeCount = query.category.length + query.source.length + (query.neighborhood ? 1 : 0) +
     (query.time_of_day ? 1 : 0) + (query.price !== "all" ? 1 : 0) + (query.q ? 1 : 0);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2 sm:space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-full border border-stone-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-900" role="radiogroup" aria-label="Price">
           {PRICES.map((p) => (
@@ -92,45 +94,55 @@ export function FilterBar({ query, facets, onChange }: Props) {
           ))}
         </div>
 
-        <Popover label={TIMES.find((t) => t.v === query.time_of_day)?.label || "Any time"} active={!!query.time_of_day}>
-          {(close) => TIMES.map((t) => (
-            <Option key={t.v} on={query.time_of_day === t.v} onClick={() => { onChange({ time_of_day: t.v }); close(); }}>{t.label}</Option>
-          ))}
-        </Popover>
-
-        {facets && facets.neighborhoods.length > 0 && (
-          <Popover label={query.neighborhood || "Neighborhood"} active={!!query.neighborhood}>
-            {(close) => (
-              <>
-                <Option on={!query.neighborhood} onClick={() => { onChange({ neighborhood: "" }); close(); }}>All neighborhoods</Option>
-                {facets.neighborhoods.map((n) => (
-                  <Option key={n.neighborhood} count={n.n} on={query.neighborhood === n.neighborhood}
-                    onClick={() => { onChange({ neighborhood: n.neighborhood }); close(); }}>{n.neighborhood}</Option>
-                ))}
-              </>
-            )}
-          </Popover>
-        )}
-
-        {facets && (
-          <Popover icon={<SlidersHorizontal size={14} />} label={query.source.length ? `${query.source.length} source${query.source.length > 1 ? "s" : ""}` : "Sources"} active={query.source.length > 0}>
-            {() => (
-              <>
-                {query.source.length > 0 && <Option on={false} onClick={() => onChange({ source: [] })}>Clear sources</Option>}
-                {facets.sources.filter((s) => s.kept_count > 0).sort((a, b) => b.kept_count - a.kept_count).map((s) => (
-                  <Option key={s.key} count={s.kept_count} on={query.source.includes(s.key)} onClick={() => toggleSrc(s.key)}>{s.name}</Option>
-                ))}
-              </>
-            )}
-          </Popover>
-        )}
-
-        <div className="ml-auto">
-          <Popover icon={<ArrowDownUp size={14} />} label={SORTS.find((s) => s.v === query.sort)?.label} align="right">
-            {(close) => SORTS.map((s) => (
-              <Option key={s.v} on={query.sort === s.v} onClick={() => { onChange({ sort: s.v }); close(); }}>{s.label}</Option>
+        <button
+          className={clsx("chip sm:hidden", moreCount > 0 && "chip-on")}
+          aria-expanded={more}
+          aria-controls="more-filters"
+          onClick={() => setMore((m) => !m)}
+        >
+          <SlidersHorizontal size={14} /> {more ? "Fewer filters" : "More filters"}{moreCount ? ` (${moreCount})` : ""}
+        </button>
+        <div id="more-filters" className={clsx("w-full flex-wrap items-center gap-2 sm:flex sm:w-auto sm:flex-1", more ? "flex" : "hidden")}>
+          <Popover label={TIMES.find((t) => t.v === query.time_of_day)?.label || "Any time"} active={!!query.time_of_day}>
+            {(close) => TIMES.map((t) => (
+              <Option key={t.v} on={query.time_of_day === t.v} onClick={() => { onChange({ time_of_day: t.v }); close(); }}>{t.label}</Option>
             ))}
           </Popover>
+
+          {facets && facets.neighborhoods.length > 0 && (
+            <Popover label={query.neighborhood || "Neighborhood"} active={!!query.neighborhood}>
+              {(close) => (
+                <>
+                  <Option on={!query.neighborhood} onClick={() => { onChange({ neighborhood: "" }); close(); }}>All neighborhoods</Option>
+                  {facets.neighborhoods.map((n) => (
+                    <Option key={n.neighborhood} count={n.n} on={query.neighborhood === n.neighborhood}
+                      onClick={() => { onChange({ neighborhood: n.neighborhood }); close(); }}>{n.neighborhood}</Option>
+                  ))}
+                </>
+              )}
+            </Popover>
+          )}
+
+          {facets && (
+            <Popover icon={<SlidersHorizontal size={14} />} label={query.source.length ? `${query.source.length} source${query.source.length > 1 ? "s" : ""}` : "Sources"} active={query.source.length > 0}>
+              {() => (
+                <>
+                  {query.source.length > 0 && <Option on={false} onClick={() => onChange({ source: [] })}>Clear sources</Option>}
+                  {facets.sources.filter((s) => s.kept_count > 0).sort((a, b) => b.kept_count - a.kept_count).map((s) => (
+                    <Option key={s.key} count={s.kept_count} on={query.source.includes(s.key)} onClick={() => toggleSrc(s.key)}>{s.name}</Option>
+                  ))}
+                </>
+              )}
+            </Popover>
+          )}
+
+          <div className="ml-auto">
+            <Popover icon={<ArrowDownUp size={14} />} label={SORTS.find((s) => s.v === query.sort)?.label} align="right">
+              {(close) => SORTS.map((s) => (
+                <Option key={s.v} on={query.sort === s.v} onClick={() => { onChange({ sort: s.v }); close(); }}>{s.label}</Option>
+              ))}
+            </Popover>
+          </div>
         </div>
       </div>
 

@@ -23,5 +23,5 @@ USER app
 VOLUME /data
 EXPOSE 8000
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \
-  CMD python -c "import json,urllib.request,sys; j=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health')); sys.exit(0 if j.get('ok') else 1)"
+  CMD python -c "import json,urllib.request,sys; j=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health')); sys.exit(0 if j.get('ok') and (j.get('fresh') or j.get('refreshing')) else 1)"
 CMD ["sh", "-c", "uvicorn server.app:app --host 0.0.0.0 --port ${PORT}"]

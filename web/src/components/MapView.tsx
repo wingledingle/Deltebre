@@ -23,10 +23,12 @@ interface Props {
   events: EventItem[];
   onOpen: (e: EventItem) => void;
   userLocation: { lat: number; lng: number } | null;
+  total?: number;
+  truncated?: boolean;
 }
 
 /** Clustered map of the current results. Pins are colored by price; clicking a pin's title opens the detail panel. */
-export function MapView({ events, onOpen, userLocation }: Props) {
+export function MapView({ events, onOpen, userLocation, total, truncated }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.MarkerClusterGroup | null>(null);
@@ -50,9 +52,14 @@ export function MapView({ events, onOpen, userLocation }: Props) {
     m.on("popupopen", (pe) => {
       const btn = pe.popup.getElement()?.querySelector<HTMLButtonElement>("[data-open]");
       if (!btn) return;
+      const src = (pe.popup as unknown as { _source?: L.Marker })._source;
       btn.onclick = () => {
         const hit = byIdRef.current[btn.dataset.open || ""];
-        if (hit) { m.closePopup(); openRef.current(hit); }
+        if (!hit) return;
+        const pinEl = src?.getElement();
+        m.closePopup();
+        pinEl?.focus();              // the drawer returns focus here when it closes
+        openRef.current(hit);
       };
       btn.focus();
     });
@@ -70,7 +77,7 @@ export function MapView({ events, onOpen, userLocation }: Props) {
       const when = e.ongoing ? fmtRange(e) : fmtEventTime(e);
       return L.marker([e.lat!, e.lng!], { icon: pinIcon(e), title: e.title, keyboard: true })
         .bindPopup(
-          `<div class="map-pop"><button type="button" data-open="${e.id}" class="map-pop-title">${esc(e.title)}</button>` +
+          `<div class="map-pop"><button type="button" data-open="${esc(e.id)}" class="map-pop-title">${esc(e.title)}</button>` +
           `<div class="map-pop-meta">${esc(when)} · <b>${esc(priceLabel(e))}</b></div>` +
           `<div class="map-pop-meta">${esc(e.venue || "")}</div></div>`,
         );
@@ -105,9 +112,14 @@ export function MapView({ events, onOpen, userLocation }: Props) {
         <span className="flex items-center gap-1"><span className="event-pin pin-paid !static" /> Paid</span>
         <span className="flex items-center gap-1"><span className="event-pin pin-unknown !static" /> Price TBA</span>
       </div>
+      {truncated && (
+        <p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+          This range has {(total ?? events.length).toLocaleString()} events, too many to map at once. Only the first {events.length.toLocaleString()} are shown; pick fewer days or add a filter.
+        </p>
+      )}
       <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
         {events.length - located.length > 0 && <MapPinOff size={13} />}
-        Showing {located.length.toLocaleString()} of {events.length.toLocaleString()} events on the map
+        {located.length.toLocaleString()} of {(total ?? events.length).toLocaleString()} events are on the map
         {events.length - located.length > 0 ? " — the rest don't list an exact location; switch to List to see them." : "."}
       </p>
     </div>
