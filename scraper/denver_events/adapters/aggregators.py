@@ -291,7 +291,11 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
             if not pr:
                 continue
             if pr[0] < 0:
-                ev.is_free, ev.price_min, ev.price_max = False, None, None
+                from ..normalize import price_evidence
+                if (price_evidence(f"{ev.title}. {ev.description}") or ("",))[0] == "free":
+                    ev.is_free, ev.price_min, ev.price_max = True, 0.0, 0.0   # "Free to attend" beats the flag
+                else:
+                    ev.is_free, ev.price_min, ev.price_max = False, None, None
                 continue
             if pr[1] == 0:
                 ev.is_free, ev.price_min, ev.price_max = True, None, None

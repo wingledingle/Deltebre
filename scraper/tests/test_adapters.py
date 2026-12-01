@@ -94,3 +94,10 @@ def test_do303_listing_decodes():
 def test_every_source_has_a_known_adapter(s):
     from denver_events.pipeline import ADAPTERS
     assert s.adapter in ADAPTERS and s.homepage.startswith("https://")
+
+
+def test_library_held_at_regex_is_case_insensitive_on_the_verb():
+    import re
+    from denver_events.adapters import platforms
+    src = open(platforms.__file__).read()
+    assert "(?i:held|meets?" in src

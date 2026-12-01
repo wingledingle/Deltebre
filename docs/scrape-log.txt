@@ -5,3 +5,39 @@ Scraping denver: 39 sources, 60 days -> ../data/events.db
   [ok  ] msudenver           18 events     4.5s  
   [ok  ] meetup              55 events     5.3s  
   [ok  ] redrocks            32 events     6.1s  
+  [ok  ] globehall           15 events     5.9s  
+  [ok  ] jeffcolibrary     1056 events     8.2s  
+  [ok  ] comedylounge         6 events     1.1s  
+  [ok  ] improv              29 events     1.8s  
+  [ok  ] lostlake            15 events     6.5s  
+  [ok  ] buntport            11 events     1.9s  
+  [ok  ] larimerlounge       52 events    11.3s  
+  [ok  ] cervantes           51 events    20.2s  
+  [ok  ] swallowhill          8 events    16.3s  
+  [ok  ] fourmile             5 events     1.2s  
+  [ok  ] botanicgardens       2 events     7.6s  
+  [ok  ] denverzoo            2 events    16.8s  
+  [ok  ] larimersquare       15 events    10.1s  
+  [ok  ] wings                6 events    19.4s  
+  [ok  ] clyffordstill       20 events    31.1s  
+  [ok  ] mcgregor            32 events    12.1s  
+  [ok  ] nuggets             15 events     0.6s  
+  [ok  ] avalanche           14 events     1.0s  
+  [ok  ] broncos              2 events     0.6s  
+  [EMPTY] rockies              0 events     0.6s  
+  [ok  ] stanley             43 events    22.3s  
+  [EMPTY] cityparkjazz         0 events     2.7s  
+  [ok  ] santafe             11 events     8.8s  
+  [ok  ] butterfly           33 events    42.2s  
+  [ok  ] dcpa                 9 events    47.3s  
+  [EMPTY] levitt               0 events     6.7s  
+  [ok  ] dairyblock          53 events    20.6s  
+  [ok  ] do303             2786 events    64.8s  
+  [ok  ] visitdenver         35 events    65.7s  
+  [ok  ] denverastro          9 events    62.1s  
+  [ok  ] allevents          272 events    88.2s  
+  [ok  ] westword          1170 events    88.9s  
+  [ok  ] eventbrite        4044 events   463.6s  
+
+{'raw': 10252, 'out_of_area': 1346, 'deduped': 7642, 'sources_live': 36, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 39, 'requests': 576, 'seconds': 467.2}
+exit=0

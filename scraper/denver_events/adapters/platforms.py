@@ -184,7 +184,7 @@ def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
             if virtual:
                 continue
             desc = clean_text(d.get("description"))
-            held = re.search(r"\b(?:held|meets?|takes place|hosted|join us) at (?:the )?([A-Z][\w'&.\- ]{3,60}?)"
+            held = re.search(r"\b(?i:held|meets?|takes place|hosted|join us) at (?:the )?([A-Z][\w'&.\- ]{3,60}?)"
                              r"(?=[,.(]|\s+(?:located|in|on|at)\b)", desc)
             street = re.search(r"\b\d{2,6}\s+[NSEW]?\.?\s*[\w. ]{2,40}?\b(?:St|Street|Ave|Avenue|Blvd|Rd|Road|Dr|Drive|Way|Pkwy|Pl|Ct|Ln)\b\.?"
                                r"(?:,?\s*(?:Suite|Ste|Unit|#)\s*\w+)?", desc)
