@@ -46,7 +46,9 @@ class Robots:
         if agents or rules:
             groups.append((agents, rules, delay))
         # Use every group naming our product; if none, merge every "*" group (RFC 9309 §2.2.1)
-        mine = [g for g in groups if any(a != "*" and a in product for a in g[0])]
+        def token(a: str) -> str:   # "DenverEventsBot/1.0" -> "denvereventsbot"
+            return re.split(r"[/\s]", a.strip(), maxsplit=1)[0].lower()
+        mine = [g for g in groups if any(a != "*" and a and token(a) == product for a in g[0])]
         chosen = mine or [g for g in groups if "*" in g[0]]
         for _, r, d in chosen:
             self.rules.extend(r)

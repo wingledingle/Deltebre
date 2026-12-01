@@ -140,12 +140,16 @@ def clean_address(s: str) -> str:
         if k not in seen:
             seen.add(k)
             out.append(p)
+    if len(out) >= 2 and out[-1].upper() in ("CO", "COLORADO") and re.search(r"\b(CO|Colorado)\b", out[-2], re.I):
+        out.pop()
     return ", ".join(out)
 
 
 def clean_title(s: str) -> str:
     s = clean_text(s, 300).replace("\n", " ")
-    return re.sub(r"\s+", " ", s).strip(" -|•")
+    s = re.sub(r"\(\d+\+? going\)|\*{2,}|\[\s*\]", " ", s)          # "(30+ going)", "**FRIDAY**"
+    s = re.sub(r"\s+", " ", s).strip(" -|•*")
+    return s
 
 # --------------------------------------------------------------------------- price
 
@@ -206,6 +210,10 @@ def classify_price(ev: Event, src: Source) -> None:
     if ev.is_free is False and re.search(r"\bfree (day|admission|entry)\b", ev.title, re.I):
         ev.is_free, ev.price_min, ev.price_max, ev.price_text = True, None, None, "Free admission"
     ev.price_type = "free" if ev.is_free is True else "paid" if ev.is_free is False else "unknown"
+    if ev.price_min is not None and ev.price_max is not None and abs(ev.price_max - ev.price_min) < 0.01:
+        ev.price_max = ev.price_min
+        if re.fullmatch(r"\$?[\d.,]+\s*[–-]\s*\$?[\d.,]+", ev.price_text or ""):
+            ev.price_text = ""
     if not ev.price_text:
         if ev.is_free:
             ev.price_text = "Free"
@@ -318,8 +326,28 @@ def _venue_tokens(v: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", _GENERIC_VENUE.sub(" ", (v or "").lower())) if len(w) > 2}
 
 
+# Former names and rooms inside a venue, so "Pepsi Center" == "Ball Arena" and "Campground" == "Larimer Lounge"
+VENUE_ALIASES = {
+    "pepsi center": "ball arena", "pepsi center arena": "ball arena", "ball arena denver": "ball arena",
+    "sports authority field at mile high": "empower field at mile high", "broncos stadium at mile high": "empower field at mile high",
+    "empower field": "empower field at mile high", "mile high stadium": "empower field at mile high",
+    "campground": "larimer lounge", "treehouse": "larimer lounge", "the treehouse": "larimer lounge",
+    "the campground": "larimer lounge", "cervantes other side": "cervantes masterpiece ballroom",
+    "cervantes' other side": "cervantes masterpiece ballroom", "cervantes' masterpiece ballroom": "cervantes masterpiece ballroom",
+    "magness arena": "magness arena", "dcpa": "denver performing arts complex",
+}
+
+
+def canonical_venue(v: str) -> str:
+    k = re.sub(r"\s+", " ", (v or "").lower().replace("–", "-")).strip(" -")
+    k = re.sub(r"\s*-\s*(denver|co)$", "", k)
+    return VENUE_ALIASES.get(k, k)
+
+
 def venues_compatible(a: Event, b: Event) -> bool:
-    ta, tb = _venue_tokens(a.venue), _venue_tokens(b.venue)
+    if canonical_venue(a.venue) == canonical_venue(b.venue):
+        return True
+    ta, tb = _venue_tokens(canonical_venue(a.venue)), _venue_tokens(canonical_venue(b.venue))
     if not ta or not tb:
         return True
     if ta & tb:
@@ -360,12 +388,19 @@ def title_similar(a: Event, b: Event) -> bool:
 def is_duplicate(a: Event, b: Event) -> bool:
     if a.source == b.source and a.source_id and b.source_id and a.source_id != b.source_id:
         return False   # one source listing two distinct occurrences
+    # Same exact start and near-identical title: the same event even if the venue names disagree
+    if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) <= 600:
+        from difflib import SequenceMatcher
+        specific = len([w for w in _STOP.sub(" ", norm_title(a.title)).split() if len(w) > 2]) >= 3
+        if specific and SequenceMatcher(None, norm_title(a.title), norm_title(b.title)).ratio() >= 0.9:
+            return True   # generic titles ("Trivia Night") still need a matching venue below
     if not venues_compatible(a, b):
         return False   # e.g. two different "Trivia Night"s on the same day
     if dedupe_key(a) == dedupe_key(b):
         return times_compatible(a, b) or a.ongoing_hint or b.ongoing_hint
     return times_compatible(a, b) and title_similar(a, b) and (
-        bool(_venue_tokens(a.venue) & _venue_tokens(b.venue)) or not (a.venue and b.venue))
+        bool(_venue_tokens(canonical_venue(a.venue)) & _venue_tokens(canonical_venue(b.venue)))
+        or canonical_venue(a.venue) == canonical_venue(b.venue) or not (a.venue and b.venue))
 
 
 def completeness(ev: Event) -> int:
@@ -423,7 +458,7 @@ def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[
             for w in words[:2]:
                 blocks.setdefault("w:" + w, []).append(i)
             blocks.setdefault("k:" + dedupe_key(ev), []).append(i)
-            vt = sorted(_venue_tokens(ev.venue))
+            vt = sorted(_venue_tokens(canonical_venue(ev.venue)))
             if vt:   # same venue, same day: always compare
                 blocks.setdefault("v:" + " ".join(vt[:3]), []).append(i)
         for idxs in blocks.values():

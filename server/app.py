@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -30,6 +31,20 @@ async def _lifespan(_app):
 
 app = FastAPI(title="Mile High Happenings API", version="1.0", lifespan=_lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@app.middleware("http")
+async def _security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+    return resp
 
 
 def db() -> sqlite3.Connection:
@@ -214,7 +229,14 @@ def event(event_id: str):
 
 
 def _ics_escape(s: str) -> str:
-    return (s or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    s = (s or "").replace("\r\n", "\n").replace("\r", "\n")
+    s = "".join(ch for ch in s if ch == "\n" or ch == "\t" or ord(ch) >= 32)   # RFC 5545 TEXT: no control chars
+    return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _safe_url(u: str) -> str:
+    u = (u or "").strip()
+    return u if re.match(r"^https?://[^\s]+$", u) else ""
 
 
 def _fold(line: str) -> str:
@@ -234,7 +256,7 @@ def _vevent(ev: dict, stamp: str) -> list[str]:
     st = datetime.fromisoformat(ev["start"])
     en = datetime.fromisoformat(ev["end"]) if ev["end"] else st + timedelta(hours=2)
     if ev["all_day"] or ev.get("ongoing"):
-        end_day = en.date() if ev.get("ongoing") else st.date()
+        end_day = min(en.date(), st.date() + timedelta(days=13)) if ev.get("ongoing") else st.date()
         dt = [f"DTSTART;VALUE=DATE:{st:%Y%m%d}", f"DTEND;VALUE=DATE:{(end_day + timedelta(days=1)):%Y%m%d}"]
     else:
         fmt = lambda d: d.astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")  # noqa: E731
@@ -244,8 +266,8 @@ def _vevent(ev: dict, stamp: str) -> list[str]:
     price = {"free": "Free", "paid": ev.get("price_text") or "Ticketed"}.get(ev.get("price_type"), "")
     return ["BEGIN:VEVENT", f"UID:{ev['id']}@milehighhappenings", f"DTSTAMP:{stamp}", *dt,
             f"SUMMARY:{_ics_escape(ev['title'])}", f"LOCATION:{_ics_escape(loc)}",
-            f"DESCRIPTION:{_ics_escape((price + chr(10) if price else '') + desc + chr(10) + ev['url'])}",
-            *([f"URL:{ev['url']}"] if ev.get("url") else []), "END:VEVENT"]
+            f"DESCRIPTION:{_ics_escape((price + chr(10) if price else '') + desc + chr(10) + _safe_url(ev['url']))}",
+            *([f"URL:{_safe_url(ev['url'])}"] if _safe_url(ev.get("url", "")) else []), "END:VEVENT"]
 
 
 def ics_calendar(events: list[dict], name: str = "Mile High Happenings") -> str:
@@ -263,11 +285,14 @@ def ics(ev: dict) -> str:
     return ics_calendar([ev], ev["title"])
 
 
+FEED_MAX = 1500
+
+
 @app.get("/api/calendar.ics")
 def calendar_feed(
     ids: list[str] = Query(default=[]), price: str = "all", category: list[str] = Query(default=[]),
     source: list[str] = Query(default=[]), q: str = "", neighborhood: str = "", time_of_day: str = "",
-    days: int = Query(30, ge=1, le=60), name: str = "",
+    days: int = Query(14, ge=1, le=60), name: str = "",
 ):
     """A subscribable calendar: either specific events (a viewer's saved list) or any filtered view.
     Calendar apps re-fetch the same URL, so the feed stays current as listings change."""
@@ -281,11 +306,14 @@ def calendar_feed(
             where, args = _filters(price, category, source, q, neighborhood, "", time_of_day)
             where = ["ongoing = 0", "day BETWEEN ? AND ?"] + where
             args = [today.isoformat(), (today + timedelta(days=days)).isoformat()] + args
-            rows = con.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY start LIMIT 2000",
+            rows = con.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY start LIMIT {FEED_MAX + 1}",
                                args).fetchall()
+            if len(rows) > FEED_MAX:
+                raise HTTPException(413, f"This view has more than {FEED_MAX} events in the next {days} days — "
+                                         "add a filter (price, category, neighborhood…) or a shorter range.")
             bits = [x for x in (("Free" if price == "free" else "Paid" if price == "paid" else ""), *category, q) if x]
             title = name or ("Denver events" + (f" – {', '.join(bits)}" if bits else ""))
-    return Response(ics_calendar([row_to_event(r) for r in rows], title[:80]), media_type="text/calendar",
+    return Response(ics_calendar([row_to_event(r) for r in rows], re.sub(r"[\x00-\x1f]", " ", title)[:80]), media_type="text/calendar",
                     headers={"Content-Disposition": 'inline; filename="denver-events.ics"', "Cache-Control": "max-age=1800"})
 
 
@@ -302,18 +330,21 @@ def health():
     age_h = (datetime.now(TZ) - datetime.fromisoformat(run["finished"])).total_seconds() / 3600
     return {"ok": True, "fresh": age_h < 36, "data_age_hours": round(age_h, 1), "last_refresh": run["finished"],
             "sources_live": run["sources_ok"], "sources_total": run["sources_total"], "events": run["deduped_total"],
-            "refreshing": REFRESH.running, "next_refresh": REFRESH.next_run}
+            "refreshing": REFRESH.running, "auto_refresh": REFRESH.hours > 0, "next_refresh": REFRESH.next_run,
+            "refresh_error": REFRESH.last_error or None}
 
 
 # ----------------------------------------------------------------------------- built-in daily refresh
 
 class _Refresher:
-    """Runs the scraper in a subprocess every REFRESH_HOURS (default off; the Docker image sets 24)."""
+    """Runs the scraper in a subprocess every REFRESH_HOURS (default off; the Docker image sets 24).
+    A file lock next to the database ensures only one scrape runs even with several server workers."""
 
     def __init__(self):
         self.hours = float(os.environ.get("REFRESH_HOURS", "0") or 0)
         self.running = False
         self.next_run: Optional[str] = None
+        self.last_error = ""
         self._thread = None
 
     def start(self):
@@ -323,30 +354,47 @@ class _Refresher:
         self._thread = threading.Thread(target=self._loop, daemon=True, name="refresher")
         self._thread.start()
 
-    def _loop(self):
+    def _last_finished(self) -> Optional[datetime]:
+        try:
+            with db() as con:
+                r = con.execute("SELECT finished FROM runs WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+            return datetime.fromisoformat(r["finished"]) if r else None
+        except Exception:  # noqa: BLE001 - no DB yet
+            return None
+
+    def _scrape_once(self):
+        import fcntl
         import subprocess
         import sys
+        lock_path = os.path.join(os.path.dirname(DB) or ".", ".scrape.lock")
+        with open(lock_path, "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return   # another worker is already scraping
+            self.running = True
+            try:
+                subprocess.run([sys.executable, "-m", "denver_events", "scrape", "--db", DB],
+                               cwd=str(ROOT / "scraper"), timeout=3 * 3600, check=False)
+            finally:
+                self.running = False
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def _loop(self):
         import time as _t
         while True:
-            stale = True
             try:
-                with db() as con:
-                    r = con.execute("SELECT finished FROM runs WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
-                if r:
-                    age = (datetime.now(TZ) - datetime.fromisoformat(r["finished"])).total_seconds() / 3600
-                    stale = age >= self.hours
-            except HTTPException:
-                pass
-            if stale:
-                self.running = True
-                try:
-                    subprocess.run([sys.executable, "-m", "denver_events", "scrape", "--db", DB],
-                                   cwd=str(ROOT / "scraper"), timeout=3 * 3600, check=False)
-                finally:
-                    self.running = False
-            nxt = datetime.now(TZ) + timedelta(hours=self.hours)
-            self.next_run = nxt.isoformat(timespec="minutes")
-            _t.sleep(self.hours * 3600 if stale else 1800)
+                last = self._last_finished()
+                due = last + timedelta(hours=self.hours) if last else datetime.now(TZ)
+                self.next_run = due.isoformat(timespec="minutes")
+                if datetime.now(TZ) >= due:
+                    self._scrape_once()
+                    last = self._last_finished()
+                    self.next_run = (last + timedelta(hours=self.hours)).isoformat(timespec="minutes") if last else None
+                self.last_error = ""
+            except Exception as e:  # noqa: BLE001 - never let the refresher thread die
+                self.last_error = f"{type(e).__name__}: {e}"
+            _t.sleep(600)
 
 
 REFRESH = _Refresher()
@@ -357,8 +405,10 @@ if DIST.exists():
 
     DIST_ROOT = DIST.resolve()
 
-    @app.get("/{path:path}")
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"])
     def spa(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "unknown API endpoint")
         # Serve only real files inside the build folder; everything else gets the SPA shell.
         # (resolve() + is_relative_to blocks "../" and encoded traversal such as "..%2f..%2fetc/passwd")
         if path:

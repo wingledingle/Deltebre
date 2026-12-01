@@ -255,3 +255,30 @@ def test_academic_deadline_variants():
     assert JUNK.search("Fall 2026 Institutional COF Waiver Deadline")
     assert JUNK.search("Spring 2027 Academic Suspension Appeal Deadline (Academic Standing)")
     assert not JUNK.search("Deadline Comedy Night")
+
+
+def test_same_start_specific_title_merges_across_old_venue_names():
+    a = ev(source="westword", title="Colorado Avalanche v Dallas Stars", venue="Pepsi Center")
+    b = ev(source="avalanche", title="Colorado Avalanche vs. Dallas Stars", venue="Ball Arena", source_id="1")
+    assert len(merge_duplicates([a, b], {"avalanche": 4})) == 1
+
+
+def test_room_names_alias_to_venue():
+    a = ev(source="do303", title="TLoop Night", venue="Larimer Lounge")
+    b = ev(source="larimerlounge", title="TLoop Night", venue="Campground", source_id="9")
+    assert len(merge_duplicates([a, b], {})) == 1
+
+
+def test_title_noise_and_address_repeat():
+    from denver_events.normalize import clean_address, clean_title
+    assert clean_title("Holiday Party (30+ going) **FRIDAY 12/11**") == "Holiday Party FRIDAY 12/11"
+    assert clean_address("2250 E Jewell Ave, Denver, CO 80210, CO") == "2250 E Jewell Ave, Denver, CO 80210"
+
+
+def test_audit3_junk_and_online():
+    from denver_events.pipeline import JUNK, ONLINE
+    for t in ("Banner Schedule Training for Department Staff/Faculty", "Spring 2027 Financial Aid Disbursement Begins",
+              "Panhellenic Executive Board Meeting", "Annual Commission Update (CE credit)"):
+        assert JUNK.search(t), t
+    assert ONLINE.search("Canvas Basics Webinar")
+    assert not JUNK.search("Staff Picks: Holiday Reads")

@@ -1,6 +1,8 @@
 """Registry of every Denver source. Add a city by adding a list like this one."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from .models import Source
 
 S = Source
@@ -137,7 +139,7 @@ DENVER: list[Source] = [
 
     # ------------------------------------------------------------------ seasonal (summer) free concert series
     S("cityparkjazz", "City Park Jazz", "https://cityparkjazz.org", "squarespace", "Squarespace HTML",
-      config={"paths": ["/2026-concert-calendar"]}, default_free=True, default_categories=["Music"],
+      config={"paths": [f"/{datetime.now().year}-concert-calendar"]}, default_free=True, default_categories=["Music"],
       default_venue="City Park Pavilion", default_address="2001 Steele St, Denver, CO 80205", seasonal=True),
     S("levitt", "Levitt Pavilion Denver", "https://www.levittdenver.org", "squarespace", "Squarespace HTML",
       config={"paths": ["/full-calendar"]}, default_categories=["Music"], default_venue="Levitt Pavilion Denver",

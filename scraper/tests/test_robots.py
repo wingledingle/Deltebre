@@ -47,3 +47,8 @@ def test_http_client_refuses_disallowed_urls():
     h.robots._cache["https://blocked.example"] = Robots("User-agent: *\nDisallow: /private")
     with pytest.raises(RobotsDisallowed):
         h.get("https://blocked.example/private/page")
+
+
+def test_product_token_matching_is_exact():
+    assert Robots("User-agent: bot\nDisallow: /").allowed("https://s.com/x")          # not a substring match
+    assert not Robots("User-agent: DenverEventsBot/1.0\nDisallow: /").allowed("https://s.com/x")

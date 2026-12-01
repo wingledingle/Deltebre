@@ -222,68 +222,6 @@ def _f(x):
         return None
 
 
-# --------------------------------------------------------------------------- Meetup (SSR Apollo state)
-
-MEETUP_CATEGORIES = ["", "405", "546", "511", "652", "701", "521", "571", "622", "395", "467", "673"]
-
-
-def meetup(ctx: Ctx, src: Source) -> Iterator[Event]:
-    days = min((ctx.end.date() - ctx.start.date()).days, src.config.get("max_days", 21))
-    queries = []
-    for i in range(days + 1):
-        d = (ctx.start + timedelta(days=i)).date()
-        off = datetime(d.year, d.month, d.day, 12, tzinfo=TZ).strftime("%z")
-        off = f"{off[:3]}:{off[3:]}"
-        s = quote(f"{d}T00:00:00{off}")
-        e = quote(f"{d}T23:59:00{off}")
-        cats = MEETUP_CATEGORIES if i < src.config.get("deep_days", 7) else [""]
-        for c in cats:
-            queries.append(f"customStartDate={s}&customEndDate={e}" + (f"&categoryId={c}" if c else ""))
-
-    def fetch(q):
-        try:
-            html = ctx.http.get(f"https://www.meetup.com/find/?location=us--co--denver&source=EVENTS&eventType=inPerson&{q}")
-            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-            return json.loads(m.group(1))["props"]["pageProps"]["__APOLLO_STATE__"] if m else {}
-        except Exception as e:  # noqa: BLE001
-            ctx.warn(f"meetup {q[:40]}: {e}")
-            return {}
-
-    seen = set()
-    with ThreadPoolExecutor(4) as ex:
-        for ap in ex.map(fetch, queries):
-            for k, v in ap.items():
-                if not k.startswith("Event:") or not v.get("title") or v.get("id") in seen:
-                    continue
-                if v.get("eventType") not in (None, "PHYSICAL"):
-                    continue
-                seen.add(v["id"])
-                start = parse_dt(v.get("dateTime"))
-                if not start:
-                    continue
-                venue = v.get("venue") or {}
-                if (venue.get("state") or "CO").upper() != "CO":
-                    continue
-                grp = ap.get((v.get("group") or {}).get("__ref", ""), {}) if isinstance(v.get("group"), dict) else {}
-                photo = ap.get((v.get("featuredEventPhoto") or {}).get("__ref", ""), {}) if isinstance(
-                    v.get("featuredEventPhoto"), dict) else {}
-                fee = v.get("feeSettings")
-                amount = fee.get("amount") if isinstance(fee, dict) else None
-                yield Event(
-                    source=src.key, source_id=str(v["id"]), title=clean_title(v["title"]), start=start,
-                    end=parse_dt(v.get("endTime")), url=v.get("eventUrl", ""),
-                    description=clean_text(v.get("description")),
-                    image=photo.get("highResUrl") or photo.get("baseUrl") or "",
-                    venue=clean_title(venue.get("name") or ""),
-                    address=", ".join(x for x in (venue.get("address"), venue.get("city"), venue.get("state")) if x),
-                    # Meetup lists a fee only when the organizer charges through Meetup; no fee is
-                    # strong-but-not-certain evidence of a free event, so flag it as inferred.
-                    is_free=not amount, price_inferred=not amount,
-                    price_min=float(amount) if amount else None,
-                    tags=[f"Hosted by {grp.get('name')}"] if grp.get("name") else [],
-                )
-
-
 # --------------------------------------------------------------------------- JSON-LD multi-page aggregators
 
 def jsonld_pages(ctx: Ctx, src: Source) -> Iterator[Event]:

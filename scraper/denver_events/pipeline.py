@@ -22,7 +22,6 @@ ADAPTERS = {
     "jsonld_pages": aggregators.jsonld_pages,
     "do303": aggregators.do303,
     "eventbrite": aggregators.eventbrite,
-    "meetup": aggregators.meetup,
     "westword": aggregators.westword,
     "tribe": platforms.tribe,
     "squarespace": platforms.squarespace,
@@ -73,10 +72,13 @@ JUNK = re.compile(
     r"faculty (and|&) staff|staff only|employees only|closed for (the )?holiday|office closed|campus closed|"
     r"no classes|classes (begin|end|resume)|grades (due|available)|grade available|holiday hours|"
     r"management holiday party|(payment|application|waiver|appeal|withdrawal|enrollment|registration|petition|filing|submission) deadline|tuition payment|\d+% off|"
-    r"birthday (brunch )?deal|membership$|we create real estate investors|real estate investing (seminar|class))\b",
+    r"birthday (brunch )?deal|membership$|we create real estate investors|real estate investing (seminar|class)|"
+    r"(staff|faculty)\s*(/|and|&)\s*(staff|faculty)|for (department )?(staff|faculty)|financial aid (disbursement|refund)|"
+    r"disbursement begins|executive board meeting|board of (directors|trustees) meeting|commission update|ce credits?|"
+    r"continuing education credits?|banner (schedule|training))\b",
     re.I)
 ONLINE = re.compile(r"^(online|zoom|virtual|livestream|webinar|online event|google meet|microsoft teams)\b|"
-                    r"\b(online|virtual|zoom) (only|event|webinar|class|session)\b", re.I)
+                    r"\b(online|virtual|zoom) (only|event|webinar|class|session)\b|\bwebinar\b", re.I)
 
 
 def is_ongoing(ev: Event) -> bool:
@@ -139,6 +141,9 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 ev.venue = src.default_venue
             if not ev.url:
                 ev.url = src.homepage   # always give people somewhere to click
+            if ev.image and not ev.image.startswith(("http://", "https://")):
+                from urllib.parse import urljoin
+                ev.image = urljoin(ev.url or src.homepage, ev.image) if not ev.image.startswith("data:") else ""
             ev.address = clean_address(ev.address or src.default_address)
             # "00:00" with no real end time is a placeholder for "time not given"
             if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
