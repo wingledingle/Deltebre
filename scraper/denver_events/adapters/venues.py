@@ -201,14 +201,18 @@ def swallowhill(ctx: Ctx, src: Source) -> Iterator[Event]:
         if not (a and d) or "CANCELLED" in _txt(a).upper():
             continue
         show_t = None
+        about = ""
         try:
             page = soup(ctx.http.get(a["href"], ttl=20 * 3600)).get_text(" ", strip=True)
-            m = re.search(r"\b(?:Music|Show|Concert|Performance|Starts?)\s*:\s*(\d{1,2}(?::\d{2})?\s*[AP]M)", page, re.I)
+            m = re.search(r"\b(?:Music|Show|Concert|Performance|Starts?|Showtimes?)\s*:?\s*(?:[A-Za-z]+,?\s+){0,3}?"
+                          r"(\d{1,2}(?::\d{2})?\s*[AP]M)", page, re.I)
             show_t = parse_time(m.group(1)) if m else None
+            i = page.lower().find("about")
+            about = page[i: i + 1200] if i >= 0 else page[:1200]
         except Exception as e:  # noqa: BLE001 - listing is still useful without the time
             ctx.warn(f"swallowhill detail {a['href']}: {e}")
         yield Event(source=src.key, source_id=a["href"], title=clean_title(_txt(a)), start=combine(d, show_t),
-                    all_day=show_t is None, url=a["href"],
+                    all_day=show_t is None, url=a["href"], description=clean_text(about),
                     venue=_txt(r.select_one(".elevent-grid-venue")) or "Swallow Hill Music",
                     address=src.default_address)
 
@@ -223,6 +227,16 @@ def clyffordstill(ctx: Ctx, src: Source) -> Iterator[Event]:
         dtxt = smalls[0] if smalls else ""
         d = parse_month_day(dtxt)
         if not (a and d):
+            continue
+        mm = re.search(r"(\d{1,2}:\d{2}\s*[AP]M)\s*[–-]\s*\w{3},?\s+(\w{3}\s+\d{1,2})(?:,\s*(\d{4}))?\s+(\d{1,2}:\d{2}\s*[AP]M)",
+                       dtxt, re.I)
+        if mm:   # spans several days
+            d2 = parse_month_day(f"{mm.group(2)}, {mm.group(3) or d.year}")
+            st0, en0 = parse_time(mm.group(1)), parse_time(mm.group(4))
+            start = combine(d, st0)
+            yield Event(source=src.key, title=clean_title(_txt(a)), start=start,
+                        end=combine(d2, en0) if d2 else None, url=a["href"], image=_img(b.select_one("img")),
+                        venue="Clyfford Still Museum", address=src.default_address)
             continue
         m = re.search(r"(\d{1,2}):(\d{2})\s*(?:([AP]M)\s*)?-\s*(\d{1,2}):(\d{2})\s*([AP]M)", dtxt, re.I)
         st = en = None

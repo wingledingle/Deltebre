@@ -152,6 +152,17 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 or (src.default_venue.lower() in ev.venue.lower()) or (ev.venue.lower() in src.name.lower())
             ev.address = clean_address(ev.address or (src.default_address if own_venue or src.kind != "venue" or
                                                       src.default_venue == "" else ""))
+            # "Doors: 7PM Show: 8PM" in the description while we show 7 pm: use the show time
+            ds = re.search(r"doors?\s*(?:open)?\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?).{0,40}?"
+                           r"(?:show|music|performance|concert)\s*(?:starts?|begins?)?\s*:?\s*"
+                           r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)", ev.description or "", re.I | re.S)
+            if ds and not ev.all_day:
+                from .normalize import parse_time as _pt
+                d_t, s_t = _pt(ds.group(1)), _pt(ds.group(2))
+                if d_t and s_t and (ev.start.hour, ev.start.minute) == (d_t.hour, d_t.minute) and s_t > d_t:
+                    ev.start = ev.start.replace(hour=s_t.hour, minute=s_t.minute)
+                    if "doors" in ev.tags:
+                        ev.tags.remove("doors")
             # "00:00" with no real end time is a placeholder for "time not given"
             if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
                     (ev.end is None or (ev.end.hour, ev.end.minute) in ((0, 0), (23, 59))):

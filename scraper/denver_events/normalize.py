@@ -184,7 +184,8 @@ def text_says_free(text: str) -> bool:
 _TICKET_WORDS = re.compile(
     r"(tickets?|admission|entry|cost|price[sd]?|fees?|cover|registration|register|per person|/person|adults?|"
     r"general admission|\bga\b|members?|non-?members?|students?|seniors?|kids?|children|at the door|presale|"
-    r"advance|day of|door|rsvp|class|session|workshop|seat)", re.I)
+    r"advance|day of|door|rsvp|class|session|workshop|seat|pricing|\bper\b|each|slot|package|\bpp\b|"
+    r"\$\s?\d+(?:\.\d\d)?\s*/\s*\d+\s*min)", re.I)
 _NOT_TICKET_WORDS = re.compile(
     r"(million|billion|thousand|\bk\b|raise[ds]?|goal|donat\w*|fund\w*|match\w*|grant|mimosas?|drinks?|beers?|"
     r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"
@@ -192,11 +193,15 @@ _NOT_TICKET_WORDS = re.compile(
 _FREE_CUES = re.compile(
     r"(free and open to (the )?(public|all|everyone)|free to attend|free admission|admission is free|"
     r"entry is free|free entry|free event|this event is free|free of charge|no cost|no charge|no cover|"
-    r"complimentary admission|free for (all|everyone)|festivities are free|always free|is free\b)", re.I)
+    r"complimentary admission|free for (all|everyone)|festivities are free|always free|is free\b|"
+    r"\ba free\b(?:,?\s+[\w-]+){0,3}\s+(experience|event|concert|show|celebration|festival|party|workshop|class|"
+    r"screening|program|performance|activity|gathering)|rsvp for free|free (concert|show|screening|community event|"
+    r"family event|outdoor (concert|movie)|performance))", re.I)
 _PAID_CUES = re.compile(
     r"(prices? vary|tickets? (are |is )?required|purchase (your |a )?tickets?|buy (your )?tickets?|"
     r"tickets? (are |go |now )?on sale|tickets? available|included with (museum |general |zoo |paid )?admission|"
-    r"with (paid |general )?admission|registration fee|ticketed event|ticket tiers?|admission (fee|required|applies))", re.I)
+    r"with (paid |general )?admission|registration fee|ticketed (event|exhibition|experience)|ticket tiers?|"
+    r"admission (fee|required|applies)|with the purchase of (your |a )?tickets?|timed[- ]entry tickets?)", re.I)
 _PWYW = re.compile(r"(suggested\s+donation|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
                    r"sliding scale|by donation)", re.I)
 

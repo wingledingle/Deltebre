@@ -67,6 +67,7 @@ export function fmtRange(e: EventItem) {
 
 export function priceLabel(e: EventItem) {
   if (e.price_type === "free") return "Free";
+  if (e.price_min === 0 && e.price_max != null && e.price_max > 0) return `Free–$${Math.round(e.price_max)}`;
   if (e.price_min != null && e.price_min > 0) {
     const lo = Math.round(e.price_min);
     const hi = e.price_max != null ? Math.round(e.price_max) : lo;

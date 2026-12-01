@@ -97,18 +97,18 @@ DENVER: list[Source] = [
       "HTML list", default_categories=["Arts & Exhibits"], default_address="1250 Bannock St, Denver, CO 80204"),
     S("botanicgardens", "Denver Botanic Gardens", "https://www.botanicgardens.org/events/public-events", "jsonld",
       "schema.org JSON-LD", config={"urls": ["https://www.botanicgardens.org/events/public-events",
-                                             "https://www.botanicgardens.org/events"], "naive_utc": True, "link_by_name": True},
+                                             "https://www.botanicgardens.org/events"], "naive_utc": True, "link_by_name": True,
+              "detail_prices": True},
       default_categories=["Outdoors & Fitness"], default_venue="Denver Botanic Gardens",
       default_address="1007 York St, Denver, CO 80206"),
     S("fourmile", "Four Mile Historic Park", "https://www.fourmilepark.org", "tribe", "The Events Calendar REST API",
       default_categories=["Learning & Talks"], default_address="715 S Forest St, Denver, CO 80246"),
     S("wings", "Wings Over the Rockies", "https://wingsmuseum.org", "tribe", "The Events Calendar REST API",
-      default_categories=["Learning & Talks"], default_address="7711 E Academy Blvd, Denver, CO 80230"),
+      config={"detail_prices": True}, default_categories=["Learning & Talks"], default_address="7711 E Academy Blvd, Denver, CO 80230"),
     S("denverastro", "Denver Astronomical Society", "https://denverastro.org/events/", "jsonld", "schema.org JSON-LD",
       config={"urls": ["https://denverastro.org/events/"],
               "exclude": r"^(new|full|first quarter|last quarter|third quarter) moon$"},
-      default_free=True, default_categories=["Learning & Talks"], default_venue="Chamberlin Observatory",
-      default_address="2930 E Warren Ave, Denver, CO 80210"),
+      default_free=True, default_categories=["Learning & Talks"]),   # events happen at several sites
 
     # ------------------------------------------------------------------ districts & markets
     S("larimersquare", "Larimer Square", "https://www.larimersquare.com", "squarespace", "Squarespace HTML",

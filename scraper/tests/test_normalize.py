@@ -383,3 +383,22 @@ def test_double_posted_listing_merges_but_branches_do_not():
     c = ev(source="jeffcolibrary", source_id="3", title="Family Time", venue="Belmar Library")
     d = ev(source="jeffcolibrary", source_id="4", title="Family Time", venue="Lakewood Library")
     assert len(merge_duplicates([c, d], {})) == 2
+
+
+# ---- accuracy audit 3 (seed 9001) regressions
+@pytest.mark.parametrize("text,expected", [
+    ("Santa Photo Sessions $150 / 5 min chat with Santa", ("paid", (150.0, 150.0))),
+    ("Giant snow globes: a free, one-day experience for the whole family", ("free", None)),
+    ("A timed-entry, ticketed exhibition. Access is included with the purchase of your ticket.", ("paid", None)),
+    ("Please rsvp for free; free concert with a suggested donation", ("pwyw", None)),
+    ("Plan-Ahead Pricing: $19–$45 ($16–$38 member)", ("paid", (16.0, 45.0))),
+])
+def test_price_evidence_round3(text, expected):
+    from denver_events.normalize import price_evidence
+    assert price_evidence(text) == expected
+
+
+def test_do303_redirect_loop_suffix_stripped():
+    import re
+    assert re.sub(r"(-tickets)-[A-Za-z0-9]{5,10}/?$", r"\1", "/events/2026/12/9/josh-blue-tickets-kexWM6K") == \
+        "/events/2026/12/9/josh-blue-tickets"

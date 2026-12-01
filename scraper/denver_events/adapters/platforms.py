@@ -22,6 +22,14 @@ def _in_denver_area(lat, lng) -> bool:
 # --------------------------------------------------------------------------- The Events Calendar (WordPress)
 
 def tribe(ctx: Ctx, src: Source) -> Iterator[Event]:
+    evs = list(_tribe_inner(ctx, src))
+    if src.config.get("detail_prices"):
+        from .aggregators import _detail_price_pass
+        _detail_price_pass(ctx, src, [e for e in evs if within(ctx, e)])
+    yield from evs
+
+
+def _tribe_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
     base = src.config.get("base", src.homepage).rstrip("/")
     url = f"{base}/wp-json/tribe/events/v1/events"
     params = {"per_page": 50, "start_date": ctx.start.strftime("%Y-%m-%d 00:00:00"),

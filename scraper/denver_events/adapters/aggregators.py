@@ -163,7 +163,9 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
             end = combine(parse_dt(det["end_date"]).date(), None).replace(hour=23, minute=0)
         yield Event(
             source=src.key, source_id=f"{eid}-{occ}", title=clean_title(e.get("title", "")), start=start, end=end,
-            url=f"https://do303.com{e['permalink']}", description=clean_text(det.get("description") or ""),
+            # some permalinks end in a short code ("-tickets-kexWM6K") that 301-loops; the plain form works
+            url="https://do303.com" + re.sub(r"(-tickets)-[A-Za-z0-9]{5,10}/?$", r"\1", e["permalink"]),
+            description=clean_text(det.get("description") or ""),
             image=e.get("image_url") or "", venue=clean_title(v.get("title") or ""), address=addr,
             neighborhood=v.get("district_name") or "",
             lat=sv.get("latitude"), lng=sv.get("longitude"),
@@ -278,7 +280,9 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
     from ..normalize import price_evidence
 
     def one(ev):
-        if ev.price_min is not None or ev.is_free is not None or not ev.url:
+        need_price = ev.price_min is None and ev.is_free is None
+        need_time = ev.all_day and not (ev.end and ev.end - ev.start > timedelta(days=1))
+        if not ev.url or not (need_price or need_time):
             return
         try:
             html = ctx.http.get(ev.url, ttl=20 * 3600)
@@ -290,6 +294,20 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
         for t in page(["script", "style", "nav", "footer", "header"]):
             t.decompose()
         text = (adm.group(1) + ". " if adm else "") + page.get_text(" ", strip=True)[:6000]
+        if need_time:   # "Hours: 9 a.m. – 3 p.m." / "Time: 10:00 AM - 2:00 PM"
+            tm = re.search(r"\b(?:hours?|time|when|showtimes?|starts?)\s*:?\s*(?:[A-Za-z]+,?\s+){0,4}?"
+                           r"(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?)(?:\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?))?",
+                           text, re.I)
+            if tm:
+                from ..normalize import parse_time as _pt
+                t0, t1 = _pt(tm.group(1).replace(" ", "")), _pt((tm.group(2) or "").replace(" ", ""))
+                if t0:
+                    ev.start = combine(ev.start.date(), t0)
+                    ev.all_day = False
+                    if t1 and combine(ev.start.date(), t1) > ev.start:
+                        ev.end = combine(ev.start.date(), t1)
+        if not need_price:
+            return
         if adm:
             ev.price_text = ev.price_text or clean_text(adm.group(1), 120)
         evd = price_evidence(text)
