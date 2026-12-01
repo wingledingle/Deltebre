@@ -660,3 +660,8 @@ def test_round12_holders_get_free_is_not_a_free_event():
     from denver_events.normalize import text_says_free
     assert not text_says_free("Portal Pass holders enjoy FREE ENTRY and additional discounts.")
     assert text_says_free("Free admission. Members get in free too.")
+
+
+def test_round12_price_evidence_ignores_conditional_free():
+    from denver_events.normalize import price_evidence
+    assert price_evidence("Portal Pass holders enjoy FREE ENTRY and additional discounts.") is None

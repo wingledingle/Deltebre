@@ -250,7 +250,7 @@ def price_evidence(text: str):
     if _PWYW.search(text):
         return ("pwyw", None)
     amounts = ticket_amounts(text)
-    free = _FREE_CUES.search(text)
+    free = _FREE_CUES.search(_NOT_FREE_CONTEXT.sub(" ", text))
     if free and not amounts:
         return ("free", None)
     if amounts:
