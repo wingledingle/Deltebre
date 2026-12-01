@@ -9,7 +9,7 @@ from typing import Iterator
 from urllib.parse import quote
 
 from ..models import Event, Source
-from ..normalize import TZ, clean_text, clean_title, combine, parse_dt, parse_month_day, parse_time
+from ..normalize import price_evidence, TZ, clean_text, clean_title, combine, parse_dt, parse_month_day, parse_time
 from .base import Ctx, event_from_jsonld, iter_jsonld, soup, within
 
 
@@ -152,6 +152,8 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
             is_free = False
         elif "$" in info and _prices_in(info) and all(v == 0 for v in _prices_in(info)):
             is_free = True          # "Tickets: $0"
+        elif (price_evidence(clean_text(det.get("description") or "")) or ("",))[0] in ("free", "pwyw"):
+            is_free = True          # "Free and welcoming to all ages 21+"
         elif TICKET_SELLERS.search(tix_url):
             is_free, inferred = False, True
         else:
@@ -500,6 +502,28 @@ def _segment_for_day(occ: str, d) -> str:
     return occ
 
 
+def _rule_matches(seg: str, d) -> bool:
+    """'Every 1st Monday of every month, …' listed on a Sunday: Westword's expansion is wrong, skip it."""
+    m = re.match(r"\s*every\s+(.*?)(?:,?\s*\d{1,2}(?::\d{2})?\s*[ap]\.?m|\s+of every|$)", seg, re.I)
+    if not m:
+        return True
+    rule = m.group(1).lower()
+    days = [i for i, n in enumerate(_WEEKDAYS) if re.search(rf"\b{n}s?\b", rule)]
+    if not days:
+        return True            # "Every day"
+    if d.weekday() not in days:
+        return False
+    nth = re.search(r"(-?\d)(?:st|nd|rd|th)\b", rule)
+    if nth:
+        n = int(nth.group(1))
+        from datetime import timedelta as _td
+        if n > 0 and (d.day - 1) // 7 + 1 != n:
+            return False
+        if n == -1 and (d + _td(days=7)).month == d.month:
+            return False
+    return True
+
+
 def _past_through(seg: str, d) -> bool:
     """'…, through Nov 30' when d is Dec 29: the series has ended."""
     from datetime import date as _date
@@ -544,7 +568,7 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                 price = tix.get_text(" ", strip=True) if tix else ""
                 occ = (it.select_one(".event-occurrences") or it).get_text(" ", strip=True)
                 seg = _segment_for_day(occ, d)
-                if _past_through(seg, d):
+                if _past_through(seg, d) or not _rule_matches(seg, d):
                     continue
                 t = parse_time(seg)
                 day_times = _times_for_date(occ, d)
@@ -566,5 +590,6 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                     image=img["src"] if img else "", venue=loc.get_text(" ", strip=True) if loc else "",
                     address=addr.get_text(" ", strip=True).lstrip(", ") if addr else "",
                     description=occ if recurring else "", tags=["recurring"] if recurring else [],
-                    price_text=price, is_free=True if re.fullmatch(r"\s*free\s*", price, re.I) else None,
+                    price_text=price, is_free=True if re.fullmatch(r"\s*free\s*", price, re.I) else
+                    False if re.search(r"\$\$|\$\s*\d", price) else None,
                 )

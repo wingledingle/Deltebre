@@ -198,7 +198,7 @@ _NOT_TICKET_WORDS = re.compile(
     r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"
     r"save|savings|value|worth|gift cards?|merch\w*|parking|deposit|prize|jackpot|win\b|bar tab|credit|"
     r"exchange|refund|cancell?ation|change fee|service fee|processing|transfer|late fee|rescheduling|upgrade|"
-    r"surcharge|under 21|under-21|minors?|age fee)", re.I)
+    r"surcharge|under 21|under-21|minors?|age fee|\bvouchers?\b|\bpurchases?\b|\bretail\b|\bshop(?:s|ping)?\b|\bproducts?\b)", re.I)
 _FREE_CUES = re.compile(
     r"(free and open to (the )?(public|all|everyone)|free to attend|free admission|admission is free|"
     r"entry is free|free entry|free event|this event is free|free of charge|no cost|no charge|no cover|"
@@ -214,7 +214,7 @@ _PAID_CUES = re.compile(
     r"with (paid |general )?admission|registration fee|ticketed (event|exhibition|experience)|ticket tiers?|"
     r"admission (fee|required|applies)|with the purchase of (your |a )?tickets?|timed[- ]entry tickets?|"
     r"select (?:a |your )?[\w -]{0,25}tickets?|general admission tickets?|\bga tickets?)", re.I)
-_PWYW = re.compile(r"(suggest(?:ed)?\s+(?:minimum\s+|an?\s+)?(?:\$\d+\s+)?donation|donation[- ]based|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
+_PWYW = re.compile(r"(donations? at the door|(?:entry|admission) is (?:by )?(?:a )?donation|sliding[\s-]scale|suggest(?:ed)?\s+(?:minimum\s+|an?\s+)?(?:\$\d+\s+)?donation|donation[- ]based|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
                    r"sliding scale|by donation)", re.I)
 
 
@@ -400,8 +400,26 @@ _GENERIC_VENUE = re.compile(r"\b(the|denver|co|colorado|downtown|theatre|theater
                             r"center|centre|venue|location|tba|tbd|online)\b")
 
 
+_TITLE_NOISE = [
+    (re.compile(r"^.{3,60}?\s+presents?\b:?\s+(?=\S)", re.I), ""),
+    (re.compile(r"\s+@\s+.*$"), " "),
+    (re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"), " "),
+    (re.compile(r",?\s*\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b", re.I), " "),
+    (re.compile(r"\s+(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\s*$", re.I), ""),
+]
+
+
+def _strip_title_noise(title: str) -> str:
+    t = title
+    for rx, rep in _TITLE_NOISE:
+        u = rx.sub(rep, t).strip()
+        if len(re.sub(r"[^a-z0-9]", "", u.lower())) >= 4:
+            t = u
+    return t
+
+
 def norm_title(title: str) -> str:
-    t = title.lower().replace("&", " and ")
+    t = _strip_title_noise(title).lower().replace("&", " and ")
     t = re.sub(r"\(.*?\)|\[.*?\]", " ", t)
     t = re.sub(r"\b(v|vs|versus)\b\.?", " vs ", t)
     t = re.sub(r"\s+(?:w/|with|feat\.?|ft\.?|\+|featuring|–|—|\|)\s+.*$", " ", t)
@@ -537,6 +555,8 @@ def is_duplicate(a: Event, b: Event) -> bool:
             return True   # e.g. "Avalanche v Stars" at "Pepsi Center" vs "Ball Arena"
     if not venues_compatible(a, b):
         return False   # e.g. two different "Trivia Night"s on the same day
+    if _same_listing_other_time(a, b) or _headliner_match(a, b):
+        return True
     if bool(a.venue) != bool(b.venue) and (_generic(a.title) or _generic(b.title)) and \
             (a.all_day or b.all_day or abs((a.start - b.start).total_seconds()) > 600):
         return False   # a venue-less "Open Mic" would otherwise match every open mic in town
@@ -561,7 +581,8 @@ def _same_listing_other_time(a: Event, b: Event) -> bool:
     doors vs show (7 pm / 8 pm), or an aggregator's wrong time vs the venue's own calendar."""
     if a.source == b.source or a.all_day or b.all_day or not (a.venue and b.venue):
         return False
-    if _full_norm(a.title) != _full_norm(b.title):
+    if _full_norm(a.title) != _full_norm(b.title) and _full_norm(_strip_title_noise(a.title)) != \
+            _full_norm(_strip_title_noise(b.title)):
         return False
     gap = abs((a.start - b.start).total_seconds())
     if gap <= 2 * 3600 - 1:
@@ -570,6 +591,17 @@ def _same_listing_other_time(a: Event, b: Event) -> bool:
         return False
     # a venue's own listing beats an aggregator's time, whatever the gap
     return (a.source in _AGGREGATORS) != (b.source in _AGGREGATORS)
+
+
+def _headliner_match(a: Event, b: Event) -> bool:
+    """'Beltran' (Westword, 6 pm doors) and 'Beltran, RED AXES' (Do303, 7 pm) at the Fillmore: one show."""
+    if a.source == b.source or a.all_day or b.all_day or not (a.venue and b.venue):
+        return False
+    if abs((a.start - b.start).total_seconds()) > 2 * 3600 - 1:
+        return False
+    sa, sb = norm_title(a.title), norm_title(b.title)
+    short, long_ = sorted((sa, sb), key=len)
+    return len(short) >= 4 and short != long_ and long_.startswith(short + " ")
 
 
 def completeness(ev: Event) -> int:
@@ -634,12 +666,13 @@ def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[
         blocks: dict[str, list[int]] = {}
         for i, ev in enumerate(day_events):
             words = [w for w in _STOP.sub(" ", norm_title(ev.title)).split() if len(w) > 2]
-            for w in words[:2]:
+            for w in words[:6]:
                 blocks.setdefault("w:" + w, []).append(i)
             blocks.setdefault("k:" + dedupe_key(ev), []).append(i)
-            vt = sorted(_venue_tokens(canonical_venue(ev.venue)))
-            if vt:   # same venue, same day: always compare
-                blocks.setdefault("v:" + " ".join(vt[:3]), []).append(i)
+            for vt in _venue_tokens(canonical_venue(ev.venue)):   # same venue, same day: always compare
+                blocks.setdefault("v:" + vt, []).append(i)
+            if address_key(ev.address):
+                blocks.setdefault("a:" + address_key(ev.address), []).append(i)
         # Clusters are built around a representative (the most authoritative record first), and a record
         # joins only if it matches that representative. Union-find would chain A~B~C into one event even when
         # A and C are different events (an open mic at two venues bridged by a venue-less listing).

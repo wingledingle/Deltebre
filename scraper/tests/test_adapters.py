@@ -58,7 +58,8 @@ def test_red_rocks():
 
 def test_westword_listing_with_prices():
     s = Source("westword", "Westword", "https://www.westword.com", "westword", "x", config={"max_days": 0})
-    evs = check_events(list(aggregators.westword(ctx({"westword.com": "westword.html"}, days=0), s)), 3)
+    # (2, not 4: the fixture's "Every Sunday, Tuesday, …" series don't run on the Monday the test scrapes)
+    evs = check_events(list(aggregators.westword(ctx({"westword.com": "westword.html"}, days=0), s)), 2)
     assert all(e.venue for e in evs)
 
 

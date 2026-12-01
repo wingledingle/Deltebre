@@ -88,6 +88,25 @@ def is_ongoing(ev: Event) -> bool:
     return span > timedelta(days=1) or ("run" in ev.tags and span > timedelta(hours=12))
 
 
+def _title_date_fix(ev: Event) -> None:
+    from .normalize import MONTHS
+    m = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b", ev.title, re.I) \
+        or re.search(r"\b(\d{1,2})/(\d{1,2})\b(?!/)", ev.title)
+    if not m:
+        return
+    try:
+        mon = MONTHS[m.group(1)[:3].lower()] if not m.group(1).isdigit() else int(m.group(1))
+        day = int(m.group(2))
+        td = ev.start.replace(month=mon, day=day)
+    except (ValueError, KeyError):
+        return
+    if abs((td.date() - ev.start.date()).days) == 1:
+        shift = td - ev.start
+        ev.start = td
+        if ev.end:
+            ev.end = ev.end + shift
+
+
 _DAYNAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
@@ -226,6 +245,9 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
                     (ev.end is None or (ev.end.hour, ev.end.minute) in ((0, 0), (23, 59))):
                 ev.all_day = True
+            _title_date_fix(ev)
+            if "run" in ev.tags and src.key == "dcpa" and ev.end and ev.end - ev.start > timedelta(days=1):
+                ev.all_day = True      # matinees and evenings: no single daily time is right
             classify_price(ev, src)
             classify_categories(ev, src)
             for occ in _weekly_occurrences(ev, end, start):

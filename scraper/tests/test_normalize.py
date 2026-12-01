@@ -586,3 +586,50 @@ def test_round10_weekly_series_becomes_weekly_events():
     assert all(o.end is None for o in occ) and len({o.source_id for o in occ}) == len(occ)
     run = _e(title="Holiday Market", start=s, end=s + timedelta(days=14))
     assert _weekly_occurrences(run, s + timedelta(days=60), s) == [run]
+
+
+# ---- accuracy audit 9 (seed 86420) regressions
+def test_round11_headliner_and_presenter_titles_merge():
+    from denver_events.normalize import is_duplicate
+    a = _e(title="Beltran, RED AXES", venue="Fillmore Auditorium")
+    b = _e(source="westword", title="Beltran", venue="Fillmore Auditorium", start=a.start.replace(hour=18))
+    c = _e(source="allevents", title="Factory 93 Presents: Beltran @ Fillmore Denver 12/11", venue="Fillmore Auditorium")
+    assert is_duplicate(a, b) and is_duplicate(a, c)
+    d = _e(source="westword", title="Beltran", venue="Bluebird Theater", start=a.start.replace(hour=18))
+    assert not is_duplicate(a, d)
+
+
+def test_round11_doors_vs_show_with_tour_suffix_and_weekday_series():
+    from denver_events.normalize import is_duplicate
+    a = _e(source="westword", title="THE KILANS – COULD YOU KEEP IT DARK? TOUR", venue="Marquis Theater")
+    b = _e(title="The Kilans Could You Keep It Dark? Tour", venue="Marquis", start=a.start.replace(hour=20))
+    assert is_duplicate(a, b)
+    c = _e(source="cervantes", title="SHIFT Ft. Bass, Bars, & Beatbox ft. Cofresi", venue="Cervantes’ Other Side",
+           start=a.start.replace(hour=20, minute=30))
+    d = _e(source="westword", title="Shift Thursdays", venue="Cervantes’ Other Side", start=a.start.replace(hour=20))
+    assert is_duplicate(c, d)
+
+
+def test_round11_donation_phrasings_and_voucher():
+    from denver_events.normalize import price_evidence
+    assert price_evidence("Entry is a donation at the door")[0] == "pwyw"
+    assert price_evidence("sliding-scale ticket donations, no one is turned away")[0] == "pwyw"
+    assert price_evidence("Free RSVP. Book a $59 facial voucher at the event.") != ("paid", (59.0, 59.0))
+
+
+def test_round11_westword_rule_must_match_weekday():
+    from datetime import date
+    from denver_events.adapters.aggregators import _rule_matches
+    seg = "Every 1st Monday of every month, 1:00 PM – 3:00 PM"
+    assert not _rule_matches(seg, date(2027, 1, 3))      # a Sunday
+    assert _rule_matches(seg, date(2027, 1, 4))
+    assert not _rule_matches(seg, date(2027, 1, 11))     # 2nd Monday
+    assert _rule_matches("Every -1th Tuesday of every month, 7:00 PM", date(2026, 12, 29))
+    assert _rule_matches("Every day, 3:00 PM – 5:30 PM", date(2026, 12, 26))
+
+
+def test_round11_title_date_fixes_off_by_one():
+    from denver_events.pipeline import _title_date_fix
+    e = _e(source="allevents", title="Merry & Bright, December 6", start=_e().start.replace(day=5, hour=18))
+    _title_date_fix(e)
+    assert e.start.day == 6 and e.start.hour == 18
