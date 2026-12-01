@@ -79,8 +79,8 @@ class Http:
                 row = self.cache.execute("SELECT t, body FROM c WHERE k=?", (key,)).fetchone()
             if row and time.time() - row[0] < ttl:
                 return row[1]
+        full = requests.Request("GET", url, params=params).prepare().url
         if self.respect_robots:
-            full = requests.Request("GET", url, params=params).prepare().url
             rb = self.robots.get(full)
             if rb.crawl_delay:   # honor the site's Crawl-delay between our requests
                 self._host_delay[urlparse(full).netloc] = rb.crawl_delay
@@ -90,6 +90,9 @@ class Http:
         self._throttle(url)
         r = self.s.get(url, params=params, headers=headers, timeout=timeout)
         self.requests_made += 1
+        if self.respect_robots and r.url != full and not self.robots.allowed(r.url):
+            self.blocked_by_robots += 1     # a redirect landed somewhere robots.txt disallows: discard it
+            raise RobotsDisallowed(f"redirect to robots-disallowed {r.url}")
         r.raise_for_status()
         body = r.text
         if key:

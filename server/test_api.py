@@ -138,3 +138,49 @@ def test_calendar_feed_for_filtered_view(client):
 def test_health_reports_freshness(client):
     j = client.get("/api/health").json()
     assert j["ok"] is True and "fresh" in j
+
+
+def test_feed_refuses_to_truncate(client, monkeypatch):
+    import server.app as app_mod
+    monkeypatch.setattr(app_mod, "FEED_MAX", 1)
+    r = client.get("/api/calendar.ics?days=10")
+    assert r.status_code == 413 and "add a filter" in r.json()["detail"]
+
+
+def test_feed_strips_control_characters_and_bad_urls(client):
+    body = client.get("/api/calendar.ics?ids=a&name=Evil%0DX-INJECT:1").text
+    assert "\rX-INJECT" not in body and "X-WR-CALNAME:Evil X-INJECT:1" in body
+    import server.app as app_mod
+    assert app_mod._safe_url("javascript:alert(1)") == "" and app_mod._ics_escape("a\rb") == "a\\nb"
+
+
+def test_unknown_api_path_is_json_404_and_head_works(client):
+    import server.app as app_mod
+    if not app_mod.DIST.exists():
+        pytest.skip("frontend not built")
+    r = client.get("/api/nope")
+    assert r.status_code == 404 and r.headers["content-type"].startswith("application/json")
+    assert client.head("/").status_code == 200
+
+
+def test_security_headers(client):
+    h = client.get("/api/health").headers
+    assert h["x-content-type-options"] == "nosniff" and "frame-ancestors 'none'" in h["content-security-policy"]
+
+
+def test_refresher_survives_errors(client, monkeypatch):
+    import server.app as app_mod
+    r = app_mod._Refresher()
+    r.hours = 24
+    calls = {"n": 0}
+
+    def boom():
+        calls["n"] += 1
+        raise RuntimeError("scrape exploded")
+    monkeypatch.setattr(r, "_last_finished", lambda: None)
+    monkeypatch.setattr(r, "_scrape_once", boom)
+    import time as _t
+    monkeypatch.setattr(_t, "sleep", lambda s: (_ for _ in ()).throw(KeyboardInterrupt))  # stop after one cycle
+    with pytest.raises(KeyboardInterrupt):
+        r._loop()
+    assert calls["n"] == 1 and "scrape exploded" in r.last_error
