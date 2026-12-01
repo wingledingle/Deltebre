@@ -11,8 +11,16 @@ import time
 from urllib.parse import urlparse
 
 import requests
+
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+
+from .robots import RobotsCache
+
+
+class RobotsDisallowed(Exception):
+    """The site's robots.txt does not allow this URL for our crawler."""
+
 
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -34,6 +42,16 @@ class Http:
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
         self.requests_made = 0
+        self.blocked_by_robots = 0
+        self.respect_robots = True
+        self._host_delay: dict[str, float] = {}
+
+        def _robots_fetch(url):
+            self._throttle(url)
+            r = self.s.get(url, timeout=15)
+            self.requests_made += 1
+            return r.status_code, r.text
+        self.robots = RobotsCache(_robots_fetch)
         self.cache = None
         if cache_path:
             os.makedirs(os.path.dirname(cache_path), exist_ok=True)
@@ -43,10 +61,11 @@ class Http:
 
     def _throttle(self, url: str):
         host = urlparse(url).netloc
+        interval = max(self.min_interval, self._host_delay.get(host, 0))
         while True:
             with self._lock:
                 now = time.monotonic()
-                wait = self._last.get(host, 0) + self.min_interval - now
+                wait = self._last.get(host, 0) + interval - now
                 if wait <= 0:
                     self._last[host] = now
                     return
@@ -60,6 +79,14 @@ class Http:
                 row = self.cache.execute("SELECT t, body FROM c WHERE k=?", (key,)).fetchone()
             if row and time.time() - row[0] < ttl:
                 return row[1]
+        if self.respect_robots:
+            full = requests.Request("GET", url, params=params).prepare().url
+            rb = self.robots.get(full)
+            if rb.crawl_delay:   # honor the site's Crawl-delay between our requests
+                self._host_delay[urlparse(full).netloc] = rb.crawl_delay
+            if not rb.allowed(full):
+                self.blocked_by_robots += 1
+                raise RobotsDisallowed(f"robots.txt disallows {full}")
         self._throttle(url)
         r = self.s.get(url, params=params, headers=headers, timeout=timeout)
         self.requests_made += 1

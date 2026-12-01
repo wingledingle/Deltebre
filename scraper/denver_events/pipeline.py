@@ -28,6 +28,7 @@ ADAPTERS = {
     "squarespace": platforms.squarespace,
     "rhp": platforms.rhp,
     "libcal": platforms.libcal,
+    "bibliocommons": platforms.bibliocommons,
     "nhl": platforms.nhl,
     "mlb": platforms.mlb,
     "redrocks": venues.redrocks,

@@ -67,6 +67,10 @@ def tribe(ctx: Ctx, src: Source) -> Iterator[Event]:
         page += 1
 
 
+def _txt_of(el) -> str:
+    return el.get_text(" ", strip=True) if el else ""
+
+
 def _num(x) -> bool:
     try:
         float(x)
@@ -82,41 +86,87 @@ def _f(x):
         return None
 
 
-# --------------------------------------------------------------------------- Squarespace events collections
+# --------------------------------------------------------------------------- Squarespace event pages (HTML)
 
 def squarespace(ctx: Ctx, src: Source) -> Iterator[Event]:
+    """Squarespace event collections. Their robots.txt disallows ?format=json, so read the normal HTML page."""
     base = src.homepage.rstrip("/")
     for path in src.config["paths"]:
-        url = f"{base}{path}"
-        offset = None
-        for _ in range(10):
-            params = {"format": "json"}
-            if offset:
-                params["offset"] = offset
-            data = ctx.http.json(url, params=params)
-            items = data.get("upcoming") or data.get("items") or []
-            for it in items:
-                start = parse_dt(it.get("startDate"))
-                if not start:
-                    continue
-                loc = it.get("location") or {}
-                addr = ", ".join(x for x in (loc.get("addressLine1"), loc.get("addressLine2")) if x)
-                lat, lng = loc.get("markerLat"), loc.get("markerLng")
-                body = clean_text(it.get("excerpt") or it.get("body"))
-                yield Event(
-                    source=src.key, source_id=it.get("id", ""), title=clean_title(it.get("title", "")),
-                    start=start, end=parse_dt(it.get("endDate")), url=urljoin(base + "/", it.get("fullUrl", "")),
-                    description=body, image=it.get("assetUrl", ""),
-                    venue=clean_title(loc.get("addressTitle") or "") or src.default_venue,
-                    address=addr or src.default_address,
-                    lat=float(lat) if _in_denver_area(lat, lng) else None,
-                    lng=float(lng) if _in_denver_area(lat, lng) else None,
-                    categories=list(it.get("categories") or []), tags=list(it.get("tags") or []),
-                )
-            pg = data.get("pagination") or {}
-            if not pg.get("nextPage"):
-                break
-            offset = pg.get("nextPageOffset")
+        s = soup(ctx.http.get(f"{base}{path}"))
+        for art in s.select("article.eventlist-event"):
+            if "eventlist-event--past" in (art.get("class") or []):
+                continue
+            a = art.select_one(".eventlist-title a[href], a.eventlist-title-link[href]")
+            dates = [t.get("datetime") for t in art.select("time.event-date") if t.get("datetime")]
+            if not a or not dates:
+                continue
+            st_t = art.select_one("time.event-time-localized-start, time.event-time-localized")
+            en_t = art.select_one("time.event-time-localized-end")
+            st_time = parse_time(st_t.get_text(" ", strip=True)) if st_t else None
+            en_time = parse_time(en_t.get_text(" ", strip=True)) if en_t else None
+            d0 = parse_month_day(art.select_one("time.event-date").get_text(" ", strip=True)) or \
+                parse_dt(dates[0]).date()
+            d1 = parse_dt(dates[-1]).date() if len(dates) > 1 else d0
+            start = combine(d0, st_time)
+            end = combine(d1, en_time) if (en_time or d1 != d0) else None
+            if end and end <= start:
+                end = None
+            addr_el = art.select_one(".eventlist-meta-address")
+            addr = addr_el.get_text(" ", strip=True).replace("(map)", "").strip() if addr_el else ""
+            img = art.select_one("img")
+            yield Event(
+                source=src.key, source_id=a["href"], title=clean_title(a.get_text(" ", strip=True)),
+                start=start, end=end, all_day=st_time is None, url=urljoin(base + "/", a["href"]),
+                description=clean_text(_txt_of(art.select_one(".eventlist-excerpt"))),
+                image=(img.get("data-src") or img.get("src") or "") if img else "",
+                venue=src.default_venue if not addr or addr.lower() == src.default_venue.lower() else addr,
+                address=src.default_address,
+                tags=["run"] if d1 != d0 else [],
+            )
+
+
+# --------------------------------------------------------------------------- BiblioCommons library events API
+
+def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
+    lib = src.config["library"]
+    base = f"https://gateway.bibliocommons.com/v2/libraries/{lib}/events"
+    locations: dict = {}
+    page = 1
+    while page <= src.config.get("max_pages", 40):
+        data = ctx.http.json(base, params={"startDate": ctx.start.strftime("%Y-%m-%d"),
+                                           "endDate": ctx.end.strftime("%Y-%m-%d"), "limit": 100, "page": page})
+        ent = data.get("entities", {})
+        locations.update(ent.get("locations", {}))
+        for eid in data.get("events", {}).get("items", []):
+            e = ent.get("events", {}).get(eid, {})
+            d = e.get("definition") or {}
+            if d.get("isCancelled") or not d.get("title"):
+                continue
+            start = parse_dt(d.get("start"))
+            if not start:
+                continue
+            loc = locations.get(d.get("branchLocationId") or "", {}) or {}
+            a = loc.get("address") or {}
+            geo = (loc.get("mapLocation") or {}).get("centrePoint") or {}
+            virtual = "virtual" in (d.get("title") or "").lower() or (d.get("isVirtual") is True)
+            if virtual:
+                continue
+            types = [ent.get("eventTypes", {}).get(t, {}).get("name", "") for t in d.get("typeIds") or []]
+            auds = [ent.get("eventAudiences", {}).get(t, {}).get("name", "") for t in d.get("audienceIds") or []]
+            yield Event(
+                source=src.key, source_id=str(e.get("id") or eid), title=clean_title(d["title"]), start=start,
+                end=parse_dt(d.get("end")), url=f"https://{lib}.bibliocommons.com/events/{e.get('id') or eid}",
+                description=clean_text(d.get("description")),
+                venue=f"{loc.get('name')}" if loc.get("name") else src.default_venue,
+                address=", ".join(x for x in (" ".join(x for x in (a.get("number"), a.get("street")) if x),
+                                              a.get("city"), a.get("state"), a.get("zip")) if x),
+                lat=_f(geo.get("lat")), lng=_f(geo.get("lng")),
+                categories=[t for t in types if t], tags=[x for x in auds if x],
+            )
+        pg = data.get("events", {}).get("pagination", {})
+        if page >= (pg.get("pages") or 0):
+            break
+        page += 1
 
 
 # --------------------------------------------------------------------------- Rockhouse Partners (RHP) WordPress plugin

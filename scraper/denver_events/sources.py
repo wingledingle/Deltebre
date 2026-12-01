@@ -11,8 +11,9 @@ DENVER: list[Source] = [
       config={"max_days": 60}),
     S("eventbrite", "Eventbrite", "https://www.eventbrite.com/d/co--denver/", "eventbrite",
       "Server-rendered search data", "aggregator", config={"max_pages_per_week": 20}),
-    S("meetup", "Meetup", "https://www.meetup.com/find/?location=us--co--denver", "meetup",
-      "Next.js Apollo state", "aggregator", config={"max_days": 45, "deep_days": 10}),
+    S("meetup", "Meetup", "https://www.meetup.com/cities/us/co/denver/", "jsonld",
+      "schema.org JSON-LD (city page; search pages are robots-disallowed)", "aggregator",
+      config={"urls": ["https://www.meetup.com/cities/us/co/denver/"]}),
     S("visitdenver", "Visit Denver", "https://visitdenver.com", "jsonld_pages", "schema.org JSON-LD",
       "aggregator", config={"pages": [
           {"path": "/events/"}, {"path": "/events/free-events/", "free": True},
@@ -41,14 +42,15 @@ DENVER: list[Source] = [
       "aggregator", config={"max_days": 60}),
 
     # ------------------------------------------------------------------ libraries & universities
-    S("dpl", "Denver Public Library", "https://denverlibrary.libcal.com/calendar", "libcal", "LibCal JSON",
-      "library", config={"base": "https://denverlibrary.libcal.com", "max_days": 60,
-                         "venue_prefix": "Denver Public Library – "},
-      default_free=True, default_categories=["Learning & Talks"], default_address="Denver, CO"),
-    S("auraria_library", "Auraria Library", "https://auraria.libcal.com/calendar", "libcal", "LibCal JSON",
-      "library", config={"base": "https://auraria.libcal.com", "max_days": 60, "venue_prefix": "Auraria Library – "},
-      default_free=True, default_venue="Auraria Library", default_address="1100 Lawrence St, Denver, CO 80204",
-      default_categories=["Learning & Talks"]),
+    S("jeffcolibrary", "Jefferson County Public Library", "https://jeffcolibrary.bibliocommons.com/v2/events",
+      "bibliocommons", "BiblioCommons events API", "library", config={"library": "jeffcolibrary"},
+      default_free=True, default_categories=["Learning & Talks"]),
+    S("arapahoelibraries", "Arapahoe Libraries", "https://arapahoelibraries.bibliocommons.com/v2/events",
+      "bibliocommons", "BiblioCommons events API", "library", config={"library": "arapahoelibraries"},
+      default_free=True, default_categories=["Learning & Talks"]),
+    S("aurorapl", "Aurora Public Library", "https://aurora.bibliocommons.com/v2/events", "bibliocommons",
+      "BiblioCommons events API", "library", config={"library": "aurora"},
+      default_free=True, default_categories=["Learning & Talks"]),
     S("msudenver", "MSU Denver", "https://www.msudenver.edu/events/", "jsonld", "schema.org JSON-LD", "university",
       config={"urls": ["https://www.msudenver.edu/events/"], "page_url": "https://www.msudenver.edu/events/?page={page}",
               "max_pages": 6},
@@ -110,16 +112,16 @@ DENVER: list[Source] = [
       default_address="2930 E Warren Ave, Denver, CO 80210"),
 
     # ------------------------------------------------------------------ districts & markets
-    S("larimersquare", "Larimer Square", "https://www.larimersquare.com", "squarespace", "Squarespace JSON",
+    S("larimersquare", "Larimer Square", "https://www.larimersquare.com", "squarespace", "Squarespace HTML",
       config={"paths": ["/events"]}, default_venue="Larimer Square", default_address="1430 Larimer St, Denver, CO 80202"),
-    S("stanley", "Stanley Marketplace", "https://www.stanleymarketplace.com", "squarespace", "Squarespace JSON",
+    S("stanley", "Stanley Marketplace", "https://www.stanleymarketplace.com", "squarespace", "Squarespace HTML",
       config={"paths": ["/all-events"]}, default_venue="Stanley Marketplace",
       default_address="2501 Dallas St, Aurora, CO 80010"),
     S("mcgregor", "McGregor Square", "https://www.mcgregorsquare.com", "tribe", "The Events Calendar REST API",
       "district", default_venue="McGregor Square", default_address="1901 Wazee St, Denver, CO 80202"),
     S("dairyblock", "Dairy Block", "https://www.dairyblock.com", "tribe", "The Events Calendar REST API", "district",
       default_venue="Dairy Block", default_address="1800 Wazee St, Denver, CO 80202"),
-    S("santafe", "Art District on Santa Fe", "https://denversartdistrict.org", "squarespace", "Squarespace JSON",
+    S("santafe", "Art District on Santa Fe", "https://denversartdistrict.org", "squarespace", "Squarespace HTML",
       config={"paths": ["/events"]}, default_categories=["Arts & Exhibits"], default_venue="Art District on Santa Fe",
       default_address="Santa Fe Dr, Denver, CO 80204"),
     # ------------------------------------------------------------------ pro & college sports (home games only)
@@ -137,10 +139,10 @@ DENVER: list[Source] = [
       config={"team": 115}, default_free=False, seasonal=True),
 
     # ------------------------------------------------------------------ seasonal (summer) free concert series
-    S("cityparkjazz", "City Park Jazz", "https://cityparkjazz.org", "squarespace", "Squarespace JSON",
+    S("cityparkjazz", "City Park Jazz", "https://cityparkjazz.org", "squarespace", "Squarespace HTML",
       config={"paths": ["/2026-concert-calendar"]}, default_free=True, default_categories=["Music"],
       default_venue="City Park Pavilion", default_address="2001 Steele St, Denver, CO 80205", seasonal=True),
-    S("levitt", "Levitt Pavilion Denver", "https://www.levittdenver.org", "squarespace", "Squarespace JSON",
+    S("levitt", "Levitt Pavilion Denver", "https://www.levittdenver.org", "squarespace", "Squarespace HTML",
       config={"paths": ["/full-calendar"]}, default_categories=["Music"], default_venue="Levitt Pavilion Denver",
       default_address="1380 W Florida Ave, Denver, CO 80223", seasonal=True),
 ]
