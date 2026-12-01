@@ -184,10 +184,12 @@ def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
             if virtual:
                 continue
             desc = clean_text(d.get("description"))
-            held = re.search(r"\b(?i:held|meets?|takes place|hosted|join us) at (?:the )?([A-Z][\w'&.\- ]{3,60}?)"
-                             r"(?=[,.(]|\s+(?:located|in|on|at)\b)", desc)
+            locd = clean_text(d.get("locationDetails") or "")
+            desc_for_place = f"{locd}. {desc}" if locd else desc
+            held = re.search(r"\b(?i:held|meets?|takes place|hosted|join us) at:? (?:the )?([A-Z][\w'&.\- ]{3,60}?)"
+                             r"(?=[,.(]|\s+(?:located|in|on|at)\b)", desc_for_place)
             street = re.search(r"\b\d{2,6}\s+[NSEW]?\.?\s*[\w. ]{2,40}?\b(?:St|Street|Ave|Avenue|Blvd|Rd|Road|Dr|Drive|Way|Pkwy|Pl|Ct|Ln)\b\.?"
-                               r"(?:,?\s*(?:Suite|Ste|Unit|#)\s*\w+)?", desc)
+                               r"(?:,?\s*(?:Suite|Ste|Unit|#)\s*\w+)?", desc_for_place)
             offsite_addr = ""
             if not loc and not held:
                 offsite_addr = clean_text(d.get("locationDetails") or "")

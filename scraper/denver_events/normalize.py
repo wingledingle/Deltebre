@@ -401,6 +401,7 @@ _GENERIC_VENUE = re.compile(r"\b(the|denver|co|colorado|downtown|theatre|theater
 
 
 _TITLE_NOISE = [
+    (re.compile(r"^(?:19|20)\d\d\s+(?=[A-Za-z])"), ""),
     (re.compile(r"^.{3,60}?\s+presents?\b:?\s+(?=\S)", re.I), ""),
     (re.compile(r"\s+@\s+.*$"), " "),
     (re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"), " "),
@@ -540,8 +541,8 @@ def is_duplicate(a: Event, b: Event) -> bool:
         ta, tb = norm_title(a.title), norm_title(b.title)
         short, long_ = sorted((ta, tb), key=len)
         from difflib import SequenceMatcher
-        same_title = bool(short) and (ta == tb or (len(short) >= 8 and long_.startswith(short))
-                                      or SequenceMatcher(None, ta, tb).ratio() >= 0.9)
+        same_title = bool(short) and (ta == tb or (len(short) >= 6 and long_.startswith(short))
+                                      or SequenceMatcher(None, ta, tb).ratio() >= 0.9 or _word_overlap(a, b))
         same_place = bool(a.venue or a.address) and (
             canonical_venue(a.venue) == canonical_venue(b.venue)
             or (address_key(a.address) and address_key(a.address) == address_key(b.address)))
@@ -553,10 +554,18 @@ def is_duplicate(a: Event, b: Event) -> bool:
         if specific and SequenceMatcher(None, norm_title(a.title), norm_title(b.title)).ratio() >= 0.9 \
                 and (venues_compatible(a, b) or _sports_title(a.title)):
             return True   # e.g. "Avalanche v Stars" at "Pepsi Center" vs "Ball Arena"
+    if not a.all_day and not b.all_day and a.start == b.start and a.source != b.source and \
+            _full_norm(_strip_title_noise(a.title)) == _full_norm(_strip_title_noise(b.title)) and \
+            len([w for w in _STOP.sub(" ", _full_norm(_strip_title_noise(a.title))).split() if len(w) > 2]) >= 3 and \
+            a.lat and b.lat and a.lng and b.lng and abs(a.lat - b.lat) < 0.009 and abs(a.lng - b.lng) < 0.012:
+        return True    # "Stockyards Beef Festival" at "National Western Complex" / "Stockyards Event Center"
     if not venues_compatible(a, b):
         return False   # e.g. two different "Trivia Night"s on the same day
     if _same_listing_other_time(a, b) or _headliner_match(a, b):
         return True
+    if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) <= 600 \
+            and a.venue and b.venue and _word_overlap(a, b):
+        return True    # "Krueger Brothers Sextet" vs "Jazz 404 - Krueger Brothers Quartet", same room, same minute
     if bool(a.venue) != bool(b.venue) and (_generic(a.title) or _generic(b.title)) and \
             (a.all_day or b.all_day or abs((a.start - b.start).total_seconds()) > 600):
         return False   # a venue-less "Open Mic" would otherwise match every open mic in town
@@ -591,6 +600,20 @@ def _same_listing_other_time(a: Event, b: Event) -> bool:
         return False
     # a venue's own listing beats an aggregator's time, whatever the gap
     return (a.source in _AGGREGATORS) != (b.source in _AGGREGATORS)
+
+
+_WEAK_WORDS = {"night", "live", "music", "show", "party", "event", "holiday", "christmas", "presented", "presents",
+               "with", "from", "denver", "colorado", "annual", "tickets", "brewing", "brewery", "company", "the", "and"}
+
+
+def _word_overlap(a: Event, b: Event) -> bool:
+    """At least two distinctive words shared, covering 60% of the shorter title's distinctive words."""
+    def words(t):
+        return {w for w in _STOP.sub(" ", _full_norm(t)).split()
+                if len(w) > 3 and w not in _WEAK_WORDS and not w.isdigit()}
+    wa, wb = words(a.title), words(b.title)
+    shared = wa & wb
+    return len(shared) >= 2 and len(shared) / max(1, min(len(wa), len(wb))) >= 0.6
 
 
 def _headliner_match(a: Event, b: Event) -> bool:

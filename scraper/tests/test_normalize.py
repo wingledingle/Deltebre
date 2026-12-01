@@ -633,3 +633,24 @@ def test_round11_title_date_fixes_off_by_one():
     e = _e(source="allevents", title="Merry & Bright, December 6", start=_e().start.replace(day=5, hour=18))
     _title_date_fix(e)
     assert e.start.day == 6 and e.start.hour == 18
+
+
+# ---- accuracy audit 10 (seed 11235) regressions
+def test_round12_same_room_same_minute_overlapping_titles():
+    from denver_events.normalize import is_duplicate
+    a = _e(source="westword", title="Krueger Brothers Sextet", venue="Bar 404")
+    b = _e(title="Jazz 404 - Krueger Brothers Quartet", venue="Bar 404")
+    assert is_duplicate(a, b)
+    c = _e(source="eventbrite", source_id="1", title="Mind Hive: Strategic Team Trivia at Odell Brewing Sloan's Lake",
+           venue="Odell Brewing Sloan's Lake Brewhouse", address="1625 Perry Street, Denver")
+    d = _e(source="eventbrite", source_id="2", title="Trivia Night @ Odell Sloan's Lake",
+           venue="Odell Brewing Sloan's Lake Brewhouse, Perry Street", address="1625 Perry Street, Denver")
+    assert is_duplicate(c, d)
+    e = _e(source="eventbrite", source_id="3", title="Holiday Market", venue="Odell Brewing Sloan's Lake Brewhouse",
+           address="1625 Perry Street, Denver")
+    assert not is_duplicate(c, e)
+
+
+def test_round12_year_prefix_is_title_noise():
+    from denver_events.normalize import norm_title
+    assert norm_title("2027 Stockyards Beef Festival") == norm_title("Stockyards Beef Festival")

@@ -98,11 +98,14 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
 
     def fetch_detail(item):
         eid, permalink = item
-        try:
-            return eid, _svelte_data(ctx, f"https://do303.com{permalink}/__data.json", ttl=20 * 3600).get("event")
-        except Exception as e:  # noqa: BLE001
-            ctx.warn(f"do303 detail {permalink}: {e}")
-            return eid, None
+        plain = re.sub(r"(-tickets)-[A-Za-z0-9]{5,10}/?$", r"\1", permalink)
+        for p in dict.fromkeys((plain, permalink)):
+            try:
+                return eid, _svelte_data(ctx, f"https://do303.com{p}/__data.json", ttl=20 * 3600).get("event")
+            except Exception as e:  # noqa: BLE001
+                err = e
+        ctx.warn(f"do303 detail {permalink}: {err}")
+        return eid, None
 
     details = {}
     with ThreadPoolExecutor(src.config.get("detail_workers", 12)) as ex:
@@ -152,8 +155,11 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
             is_free = False
         elif "$" in info and _prices_in(info) and all(v == 0 for v in _prices_in(info)):
             is_free = True          # "Tickets: $0"
-        elif (price_evidence(clean_text(det.get("description") or "")) or ("",))[0] in ("free", "pwyw"):
-            is_free = True          # "Free and welcoming to all ages 21+"
+        elif (price_evidence(clean_text(det.get("description") or "")) or ("",))[0] in ("free", "pwyw") and not \
+                re.search(r"\bfree\b[^.!\n]{0,40}\b(for|with|if|under|holders?|members?|kids|children|ages? \d|before|until)\b|"
+                          r"\b(holders?|members?|kids|children)\b[^.!\n]{0,30}\bfree\b",
+                          det.get("description") or "", re.I):
+            is_free = True          # "Free and welcoming to all ages 21+" (not "free admission for kids under 1")
         elif TICKET_SELLERS.search(tix_url):
             is_free, inferred = False, True
         else:
@@ -269,6 +275,8 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
     def price_of(ev: Event):
         try:
             html = ctx.http.get(ev.url, ttl=20 * 3600)
+            if re.search(r'"hideEndDate"\s*:\s*true', html):
+                ev.end = None          # the organizer hides it; Eventbrite's stored end is a placeholder
             for o in iter_jsonld(html):
                 offers = o.get("offers")
                 offers = offers if isinstance(offers, list) else [offers] if offers else []
@@ -280,6 +288,8 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                                 ps.append(float(of[k]))
                             except (KeyError, TypeError, ValueError):
                                 pass
+                if ps and max(ps) == 0 and re.search(r'"hasDonationTicketsAvailable"\s*:\s*true', html):
+                    return (-2.0, -2.0)
                 if ps and max(ps) == 0 and re.search(r'"is_?[Ff]ree"\s*:\s*false', html):
                     v = described_price(html, verdict_only=True)
                     if v and v[0] == "pwyw":
