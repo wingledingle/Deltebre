@@ -42,12 +42,12 @@
   {
     "name": "Two categories widen results (OR)",
     "ok": true,
-    "detail": "music=85 comedy=34 both=115"
+    "detail": "music=89 comedy=34 both=119"
   },
   {
     "name": "Busy-day API responds under 300 ms",
     "ok": true,
-    "detail": "47 ms"
+    "detail": "50 ms"
   },
   {
     "name": "Viewer in Asia/Tokyo sees Denver date and wall-clock time",
@@ -127,7 +127,7 @@
   {
     "name": "Subscribe feed for a filtered view returns events",
     "ok": true,
-    "detail": "[200,705]"
+    "detail": "[200,743]"
   },
   {
     "name": "PWA manifest with 192 and 512 icons",
