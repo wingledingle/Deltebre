@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import time, timedelta
 from typing import Iterator
 from urllib.parse import urljoin
 
@@ -104,6 +104,14 @@ def squarespace(ctx: Ctx, src: Source) -> Iterator[Event]:
             en_t = art.select_one("time.event-time-localized-end")
             st_time = parse_time(st_t.get_text(" ", strip=True)) if st_t else None
             en_time = parse_time(en_t.get_text(" ", strip=True)) if en_t else None
+            h24 = [t.get_text(strip=True) for t in art.select("time.event-time-24hr")]
+            if not st_time and h24:        # multi-day entries use 24-hour time elements instead
+                def _hm(x):
+                    m = re.match(r"(\d{1,2}):(\d{2})", x)
+                    return time(int(m.group(1)), int(m.group(2))) if m else None
+                st_time, en_time = _hm(h24[0]), _hm(h24[-1]) if len(h24) > 1 else None
+                if st_time == time(0, 0) and en_time in (None, time(0, 0)):
+                    st_time = en_time = None   # 12:00 AM to 12:00 AM means "no time given"
             d0 = parse_month_day(art.select_one("time.event-date").get_text(" ", strip=True)) or \
                 parse_dt(dates[0]).date()
             d1 = parse_dt(dates[-1]).date() if len(dates) > 1 else d0
