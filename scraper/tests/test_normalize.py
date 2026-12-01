@@ -654,3 +654,9 @@ def test_round12_same_room_same_minute_overlapping_titles():
 def test_round12_year_prefix_is_title_noise():
     from denver_events.normalize import norm_title
     assert norm_title("2027 Stockyards Beef Festival") == norm_title("Stockyards Beef Festival")
+
+
+def test_round12_holders_get_free_is_not_a_free_event():
+    from denver_events.normalize import text_says_free
+    assert not text_says_free("Portal Pass holders enjoy FREE ENTRY and additional discounts.")
+    assert text_says_free("Free admission. Members get in free too.")

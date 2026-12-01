@@ -160,7 +160,10 @@ _FREE_RE = re.compile(
 _NOT_FREE_CONTEXT = re.compile(
     r"free\s+(?:parking|shipping|drink|wifi|wi-fi|refill|gift|t-shirt|tee|beer|with|for\s+members|for\s+kids|"
     r"for\s+children|under|ages)|gluten[- ]free|sugar[- ]free|alcohol[- ]free|smoke[- ]free|free\s+agent|"
-    r"free[- ]?style|free\s+spirit|free\s+fall|free\s+throw|freebird|free\s+jazz|hands[- ]free", re.I)
+    r"free[- ]?style|free\s+spirit|free\s+fall|free\s+throw|freebird|free\s+jazz|hands[- ]free|"
+    # a discount for some people, not a free event: "Portal Pass holders enjoy FREE ENTRY"
+    r"\b(?:members?|(?:pass |season )?holders?|subscribers?|kids|children|seniors?|students?|veterans?|babies)"
+    r"(?:\s+[\w-]+){0,3}?\s+(?:get|gets|enjoy|enjoys|receive|receives|are|is|go|get in)\s+(?:in\s+)?free\b(?:\s+(?:entry|admission))?", re.I)
 
 
 _RANGE_TAIL = re.compile(r"\s*(?:–|—|-|to)\s*(\d{1,4}(?:,\d{3})*(?:\.\d{1,2})?)\b(?!\s*(?:%|am|pm|a\.m|p\.m|min|hour))", re.I)
