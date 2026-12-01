@@ -251,7 +251,7 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                 break
 
     # The search results carry no prices; each event page has them in JSON-LD (lowPrice/highPrice).
-    def described_price(html: str):
+    def described_price(html, verdict_only=False):
         """Pricing stated in the event description ("free for members and just $15 for non-members")."""
         from ..normalize import price_evidence
         text = soup(html).get_text(" ", strip=True)
@@ -260,6 +260,8 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
             return None
         j = text.find("Good to know", i)
         evd = price_evidence(text[i: j if j > i else i + 4000])
+        if verdict_only:
+            return evd
         return evd[1] if evd and evd[0] == "paid" and evd[1] else None
 
     def price_of(ev: Event):
@@ -277,6 +279,11 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                             except (KeyError, TypeError, ValueError):
                                 pass
                 if ps and max(ps) == 0 and re.search(r'"is_?[Ff]ree"\s*:\s*false', html):
+                    v = described_price(html, verdict_only=True)
+                    if v and v[0] == "pwyw":
+                        return (-2.0, -2.0)   # "Suggested minimum donation: $5"
+                    if v and v[0] == "free":
+                        return (0.0, 0.0)
                     return (-1.0, -1.0)       # Eventbrite says not free; the $0 offer is a checkout placeholder
                 if ps:
                     if max(ps) == 0:          # free registration; the description may still price some attendees
@@ -293,10 +300,17 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
         for ev, pr in zip(todo, ex.map(price_of, todo)):
             if not pr:
                 continue
+            if pr[0] == -2.0:
+                ev.is_free, ev.price_min, ev.price_max = True, 0.0, 0.0
+                ev.price_text = "Pay what you wish"
+                continue
             if pr[0] < 0:
                 from ..normalize import price_evidence
-                if (price_evidence(f"{ev.title}. {ev.description}") or ("",))[0] == "free":
+                verdict = (price_evidence(f"{ev.title}. {ev.description}") or ("",))[0]
+                if verdict in ("free", "pwyw"):
                     ev.is_free, ev.price_min, ev.price_max = True, 0.0, 0.0   # "Free to attend" beats the flag
+                    if verdict == "pwyw":
+                        ev.price_text = "Pay what you wish"
                 else:
                     ev.is_free, ev.price_min, ev.price_max = False, None, None
                 continue
