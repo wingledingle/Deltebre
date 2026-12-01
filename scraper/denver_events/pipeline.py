@@ -132,7 +132,8 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 continue
             if not base.within(ctx, ev):
                 continue
-            if ONLINE.search(ev.venue or "") or ONLINE.search(ev.title):
+            if ONLINE.search(ev.venue or "") or ONLINE.search(ev.title) or \
+                    re.search(r"\b(online|via zoom|zoom meeting|virtual(ly)?|livestream)\b", ev.address or "", re.I):
                 ctx.stats["online"] = ctx.stats.get("online", 0) + 1
                 continue
             ev.venue = re.sub(r"^hosted by\s+", "", ev.venue or "", flags=re.I).strip()

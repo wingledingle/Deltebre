@@ -374,3 +374,12 @@ def test_sports_record_does_not_absorb_invented_end():
            end=datetime(2026, 12, 5, 21, 0, tzinfo=TZ))
     out = merge_duplicates([a, b], {"avalanche": 4})
     assert len(out) == 1 and out[0].end is None
+
+
+def test_double_posted_listing_merges_but_branches_do_not():
+    a = ev(source="eventbrite", source_id="1", title="Singles Mixer in Broomfield CO!", venue="Aloft Broomfield")
+    b = ev(source="eventbrite", source_id="2", title="Singles Mixer in Broomfield CO!", venue="Aloft Broomfield")
+    assert len(merge_duplicates([a, b], {})) == 1
+    c = ev(source="jeffcolibrary", source_id="3", title="Family Time", venue="Belmar Library")
+    d = ev(source="jeffcolibrary", source_id="4", title="Family Time", venue="Lakewood Library")
+    assert len(merge_duplicates([c, d], {})) == 2

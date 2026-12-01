@@ -465,7 +465,9 @@ def _generic(t: str) -> bool:
 
 def is_duplicate(a: Event, b: Event) -> bool:
     if a.source == b.source and a.source_id and b.source_id and a.source_id != b.source_id:
-        return False   # one source listing two distinct occurrences
+        # one source listing two distinct occurrences — unless it's a double-post of the identical listing
+        return (a.title.strip().lower() == b.title.strip().lower() and a.start == b.start and not a.all_day
+                and a.venue and canonical_venue(a.venue) == canonical_venue(b.venue))
     # Same exact start and near-identical title: the same event even if the venue names disagree
     if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) <= 600:
         from difflib import SequenceMatcher
