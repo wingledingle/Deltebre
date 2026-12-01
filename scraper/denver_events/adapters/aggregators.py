@@ -213,7 +213,14 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
             for e in results:
                 if e.get("is_online_event") or e.get("is_cancelled"):
                     continue
-                st = parse_dt(f"{e.get('start_date')} {e.get('start_time') or '00:00'}")
+                tzname = e.get("timezone") or "America/Denver"
+                try:
+                    from zoneinfo import ZoneInfo
+                    etz = ZoneInfo(tzname)
+                except Exception:  # noqa: BLE001
+                    etz = TZ
+                # times are local to the event's own zone ("7:00 PM Central" is 6:00 PM in Denver)
+                st = parse_dt(f"{e.get('start_date')} {e.get('start_time') or '00:00'}", default_tz=etz)
                 if not st or e.get("id") in seen:
                     continue
                 seen.add(e.get("id"))
@@ -224,7 +231,7 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                 img = (e.get("image") or {}).get("url") or ((e.get("image") or {}).get("original") or {}).get("url", "")
                 found.append(Event(
                     source=src.key, source_id=str(e.get("id")), title=clean_title(e.get("name", "")), start=st,
-                    end=parse_dt(f"{e.get('end_date')} {e.get('end_time') or '23:59'}") if e.get("end_date") else None,
+                    end=parse_dt(f"{e.get('end_date')} {e.get('end_time') or '23:59'}", default_tz=etz) if e.get("end_date") else None,
                     url=e.get("url", ""), description=clean_text(e.get("summary") or e.get("full_description")),
                     image=img, venue=clean_title(v.get("name") or ""),
                     address=", ".join(x for x in (a.get("address_1"), a.get("city"), a.get("region"), a.get("postal_code")) if x),
@@ -266,6 +273,44 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
     yield from found
 
 
+def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
+    """Read the free/paid evidence from each event's own page when the listing doesn't state it."""
+    from ..normalize import price_evidence
+
+    def one(ev):
+        if ev.price_min is not None or ev.is_free is not None or not ev.url:
+            return
+        try:
+            html = ctx.http.get(ev.url, ttl=20 * 3600)
+        except Exception as e:  # noqa: BLE001
+            ctx.warn(f"price detail {ev.url}: {e}")
+            return
+        adm = re.search(r'"admission"\s*:\s*"([^"]{1,160})"', html)
+        page = soup(html)
+        for t in page(["script", "style", "nav", "footer", "header"]):
+            t.decompose()
+        text = (adm.group(1) + ". " if adm else "") + page.get_text(" ", strip=True)[:6000]
+        if adm:
+            ev.price_text = ev.price_text or clean_text(adm.group(1), 120)
+        evd = price_evidence(text)
+        if not evd:
+            return
+        kind, rng = evd
+        if kind in ("free", "pwyw"):
+            ev.is_free = True
+            if kind == "pwyw":
+                ev.price_text = ev.price_text or "Pay what you wish"
+        else:
+            ev.is_free = False
+            if rng:
+                ev.price_min, ev.price_max = rng
+            else:
+                ev.price_inferred = True
+
+    with ThreadPoolExecutor(4) as ex:
+        list(ex.map(one, events))
+
+
 def _f(x):
     try:
         return float(x)
@@ -299,6 +344,8 @@ def jsonld_pages(ctx: Ctx, src: Source) -> Iterator[Event]:
                 ev.is_free = True
             if p.get("category") and p["category"] not in ev.categories:
                 ev.categories.append(p["category"])
+    if src.config.get("detail_prices"):
+        _detail_price_pass(ctx, src, [ev for ev in seen.values() if within(ctx, ev)])
     if src.config.get("detail_times"):
         todo = [ev for ev in seen.values() if ev.all_day and ev.url and within(ctx, ev)]
 
@@ -361,8 +408,9 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                 price = tix.get_text(" ", strip=True) if tix else ""
                 occ = (it.select_one(".event-occurrences") or it).get_text(" ", strip=True)
                 t = parse_time(occ)
-                tm = re.findall(r"\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?", occ, re.I)
-                t_end = parse_time(tm[1]) if len(tm) > 1 else None
+                # "11:00 am – 12:30 pm" is a range; "2:00 pm | 7:00 pm" is two separate shows
+                rng = re.search(r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)", occ, re.I)
+                t_end = parse_time(rng.group(2)) if rng else None
                 loc = it.select_one(".event-location-name")
                 addr = it.select_one(".event-location-address")
                 img = it.select_one("img[src]")

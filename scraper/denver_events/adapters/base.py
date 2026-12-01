@@ -130,8 +130,9 @@ def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
     if venue.lower() in ("online", "virtual", "online event"):
         return None
     pmin, pmax, turl, ptext, is_free = _offers(o)
-    if end and (end <= start or timedelta(hours=14) < end - start < timedelta(hours=48)) \
-            and not is_date_only(o.get("endDate")):
+    if end and end <= start:
+        end = None   # includes a date-only end on the start date (midnight, before a 7:30 pm show)
+    elif end and timedelta(hours=14) < end - start < timedelta(hours=48) and not is_date_only(o.get("endDate")):
         end = None   # a show "ending" at 1 pm the next day is a source typo; multi-day runs (>= 2 days) are kept
     ev = Event(
         source=src.key, title=title, start=start, end=end,
@@ -161,13 +162,22 @@ def _ld_event(o: dict, src: Source) -> Optional[Event]:
         if cfg["home_team"].lower() not in home.lower():
             return None
         ev.title = f"{home} vs. {away}"
-        # no invented end time: leagues publish start times only
+        # no invented end time: leagues publish start times only (and merges mustn't add one)
+        ev.tags.append("no_end")
         ev.all_day = False
         ev.categories = ["Sports"]
     return ev
 
 
 def jsonld(ctx: Ctx, src: Source) -> Iterator[Event]:
+    evs = list(_jsonld_inner(ctx, src))
+    if src.config.get("detail_prices"):
+        from .aggregators import _detail_price_pass
+        _detail_price_pass(ctx, src, [e for e in evs if within(ctx, e)])
+    yield from evs
+
+
+def _jsonld_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
     """Generic schema.org Event scraper. config: urls=[...] and/or page_url='...{page}...', max_pages,
     venue_match (regex), home_team (sports), naive_utc."""
     cfg = src.config

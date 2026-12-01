@@ -75,7 +75,8 @@ JUNK = re.compile(
     r"birthday (brunch )?deal|membership$|we create real estate investors|real estate investing (seminar|class)|"
     r"(staff|faculty)\s*(/|and|&)\s*(staff|faculty)|for (department )?(staff|faculty)|financial aid (disbursement|refund)|"
     r"disbursement begins|executive board meeting|board of (directors|trustees) meeting|commission update|ce credits?|"
-    r"continuing education credits?|banner (schedule|training))\b",
+    r"continuing education credits?|banner (schedule|training)|museum closure|(museum|library|branch|park) closed|"
+    r"\bclosure\b|closed (for|on|to the public)|early closure|reduced hours)\b",
     re.I)
 ONLINE = re.compile(r"^(online|zoom|virtual|livestream|webinar|online event|google meet|microsoft teams)\b|"
                     r"\b(online|virtual|zoom) (only|event|webinar|class|session)\b|\bwebinar\b", re.I)

@@ -100,8 +100,9 @@ def squarespace(ctx: Ctx, src: Source) -> Iterator[Event]:
             dates = [t.get("datetime") for t in art.select("time.event-date") if t.get("datetime")]
             if not a or not dates:
                 continue
-            st_t = art.select_one("time.event-time-localized-start, time.event-time-localized")
-            en_t = art.select_one("time.event-time-localized-end")
+            loc = art.select("time.event-time-localized")
+            st_t = art.select_one("time.event-time-localized-start") or (loc[0] if loc else None)
+            en_t = art.select_one("time.event-time-localized-end") or (loc[1] if len(loc) > 1 else None)
             st_time = parse_time(st_t.get_text(" ", strip=True)) if st_t else None
             en_time = parse_time(en_t.get_text(" ", strip=True)) if en_t else None
             h24 = [t.get_text(strip=True) for t in art.select("time.event-time-24hr")]
@@ -284,7 +285,7 @@ def nhl(ctx: Ctx, src: Source) -> Iterator[Event]:
                                 + (" Preseason." if g.get("gameType") == 1 else ""),
                     venue=(g.get("venue") or {}).get("default") or src.default_venue,
                     address=src.default_address, ticket_url=g.get("ticketsLink") or "",
-                    is_free=False, categories=["Sports"])
+                    is_free=False, categories=["Sports"], tags=["no_end"])
 
 
 def mlb(ctx: Ctx, src: Source) -> Iterator[Event]:
@@ -300,6 +301,6 @@ def mlb(ctx: Ctx, src: Source) -> Iterator[Event]:
             start = parse_dt(g.get("gameDate"))
             yield Event(source=src.key, source_id=str(g["gamePk"]),
                         title=f"Colorado Rockies vs. {g['teams']['away']['team']['name']}", start=start,
-                        url=f"https://www.mlb.com/gameday/{g['gamePk']}",
+                        url=f"https://www.mlb.com/gameday/{g['gamePk']}", tags=["no_end"],
                         venue="Coors Field", address="2001 Blake St, Denver, CO 80205",
                         is_free=False, categories=["Sports"])

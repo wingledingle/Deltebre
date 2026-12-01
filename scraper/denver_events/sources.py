@@ -15,9 +15,9 @@ DENVER: list[Source] = [
       "Server-rendered search data", "aggregator", config={"max_pages_per_week": 20}),
     S("meetup", "Meetup", "https://www.meetup.com/cities/us/co/denver/", "jsonld",
       "schema.org JSON-LD (city page; search pages are robots-disallowed)", "aggregator",
-      config={"urls": ["https://www.meetup.com/cities/us/co/denver/"]}),
+      config={"urls": ["https://www.meetup.com/cities/us/co/denver/"], "detail_prices": True}),
     S("visitdenver", "Visit Denver", "https://visitdenver.com", "jsonld_pages", "schema.org JSON-LD",
-      "aggregator", config={"pages": [
+      "aggregator", config={"detail_prices": True, "pages": [
           {"path": "/events/"}, {"path": "/events/free-events/", "free": True},
           {"path": "/events/arts-culture/", "category": "Arts & Exhibits"},
           {"path": "/events/comedy-shows/", "category": "Comedy"},

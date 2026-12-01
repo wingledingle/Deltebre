@@ -180,6 +180,60 @@ def text_says_free(text: str) -> bool:
     return bool(_FREE_RE.search(cleaned))
 
 
+# Dollar amounts only count as ticket prices near ticket words, and never near drinks/food/fundraising words.
+_TICKET_WORDS = re.compile(
+    r"(tickets?|admission|entry|cost|price[sd]?|fees?|cover|registration|register|per person|/person|adults?|"
+    r"general admission|\bga\b|members?|non-?members?|students?|seniors?|kids?|children|at the door|presale|"
+    r"advance|day of|door|rsvp|class|session|workshop|seat)", re.I)
+_NOT_TICKET_WORDS = re.compile(
+    r"(million|billion|thousand|\bk\b|raise[ds]?|goal|donat\w*|fund\w*|match\w*|grant|mimosas?|drinks?|beers?|"
+    r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"
+    r"save|savings|value|worth|gift cards?|merch\w*|parking|deposit|prize|jackpot|win\b|bar tab|credit)", re.I)
+_FREE_CUES = re.compile(
+    r"(free and open to (the )?(public|all|everyone)|free to attend|free admission|admission is free|"
+    r"entry is free|free entry|free event|this event is free|free of charge|no cost|no charge|no cover|"
+    r"complimentary admission|free for (all|everyone)|festivities are free|always free|is free\b)", re.I)
+_PAID_CUES = re.compile(
+    r"(prices? vary|tickets? (are |is )?required|purchase (your |a )?tickets?|buy (your )?tickets?|"
+    r"tickets? (are |go |now )?on sale|tickets? available|included with (museum |general |zoo |paid )?admission|"
+    r"with (paid |general )?admission|registration fee|ticketed event|ticket tiers?|admission (fee|required|applies))", re.I)
+_PWYW = re.compile(r"(suggested\s+donation|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
+                   r"sliding scale|by donation)", re.I)
+
+
+def ticket_amounts(text: str) -> list[float]:
+    out = []
+    for m in _PRICE_RE.finditer(text or ""):
+        before = text[max(0, m.start() - 45): m.start()]
+        after = text[m.end(): m.end() + 35]
+        if _NOT_TICKET_WORDS.search(before[-25:] + " " + after) or re.match(r"\s*(m|mm|k|b)\b", after, re.I):
+            continue
+        if not _TICKET_WORDS.search(before + " " + after):
+            continue
+        try:
+            out.append(float(m.group(1).replace(",", "")))
+        except ValueError:
+            pass
+    return [v for v in out if v < 5000]
+
+
+def price_evidence(text: str):
+    """('free', None) | ('paid', (lo, hi) or None) | ('pwyw', None) | None from free-form text."""
+    if not text:
+        return None
+    if _PWYW.search(text):
+        return ("pwyw", None)
+    amounts = ticket_amounts(text)
+    free = _FREE_CUES.search(text)
+    if free and not amounts:
+        return ("free", None)
+    if amounts:
+        return ("paid", (min(amounts), max(amounts)))
+    if _PAID_CUES.search(text):
+        return ("paid", None)
+    return None
+
+
 def classify_price(ev: Event, src: Source) -> None:
     """Decide free / paid / unknown using explicit data first, then text cues, then source defaults."""
     if ev.price_text and ev.price_min is None:
@@ -187,7 +241,10 @@ def classify_price(ev: Event, src: Source) -> None:
         if vals:
             ev.price_min, ev.price_max = min(vals), max(vals)
     if ev.is_free is None:
-        if ev.price_min is not None:
+        if ev.price_min is not None and (ev.price_max or ev.price_min) == 0 and \
+                _PAID_CUES.search(ev.description or "") and not _FREE_CUES.search(ev.description or ""):
+            ev.is_free, ev.price_min, ev.price_max, ev.price_inferred = False, None, None, True
+        elif ev.price_min is not None:
             ev.is_free = (ev.price_max or ev.price_min) == 0
         elif text_says_free(ev.price_text) or text_says_free(ev.title):
             ev.is_free = True
@@ -196,17 +253,22 @@ def classify_price(ev: Event, src: Source) -> None:
             vals = parse_prices(ev.description[:800])          # "FREE to MSU students… Public: $12"
             ev.price_min, ev.price_max, ev.is_free = min(vals), max(vals), False
             ev.price_text = ev.price_text or f"${min(vals):g}+ (free for some groups)"
-        elif re.search(r"\b(suggested\s+donation|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want))\b",
-                       f"{ev.title} {ev.price_text} {ev.description}", re.I):
-            ev.is_free = True
-            ev.price_text = ev.price_text or "Pay what you wish"
-        elif re.search(r"\bfree\b", ev.description[:400], re.I) and text_says_free(ev.description[:400]) \
-                and not parse_prices(ev.description[:400]):
-            ev.is_free = True
-        elif parse_prices(ev.description[:600]) and not text_says_free(ev.description[:600]):
-            vals = parse_prices(ev.description[:600])
-            ev.price_min, ev.price_max = min(vals), max(vals)
-            ev.is_free = False
+        elif (evd := price_evidence(f"{ev.title}. {ev.price_text}. {ev.description}")) is not None:
+            kind, rng = evd
+            if kind == "pwyw":
+                ev.is_free, ev.price_text = True, ev.price_text or "Pay what you wish"
+            elif kind == "free":
+                ev.is_free = True
+            else:
+                ev.is_free = False
+                if rng:
+                    ev.price_min, ev.price_max = rng
+                else:
+                    ev.price_inferred = True     # "tickets required" / "prices vary": paid, amount not stated
+                    if re.search(r"prices? vary", ev.description, re.I):
+                        ev.price_text = ev.price_text or "Prices vary"
+                    elif re.search(r"included with .{0,15}admission|with (paid |general )?admission", ev.description, re.I):
+                        ev.price_text = ev.price_text or "Included with admission"
         elif src.default_free is not None:
             ev.is_free = src.default_free
             ev.price_inferred = True
@@ -456,7 +518,7 @@ def _absorb(best: Event, other: Event) -> None:
                                     and other.price_type == best.price_type):
         best.price_type, best.is_free, best.price_inferred = other.price_type, other.is_free, other.price_inferred
         best.price_min, best.price_max, best.price_text = other.price_min, other.price_max, other.price_text
-    if best.end is None and other.end is not None and other.end > best.start:
+    if best.end is None and other.end is not None and other.end > best.start and "no_end" not in best.tags:
         best.end = other.end
     for c in other.categories:
         if c not in best.categories and len(best.categories) < 4 and c != "Other":

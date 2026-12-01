@@ -332,3 +332,45 @@ def test_jsonld_end_times_typo_dropped_but_runs_kept():
     run = {"@type": "Event", "name": "Blossoms", "startDate": "2026-11-20T16:30:00-07:00", "endDate": "2027-01-10T21:00:00-07:00"}
     assert event_from_jsonld(typo, SRC).end is None
     assert event_from_jsonld(run, SRC).end is not None
+
+
+# ---- accuracy re-audit (seed 4242) regressions
+@pytest.mark.parametrize("text,expected", [
+    ("Join us for drag bingo! $24 bottomless mimosas available, reservations not required.", None),
+    ("Colorado Gives Day: help us reach our $1 million+ Incentive Fund goal.", None),
+    ("The market runs all weekend with 40 vendors and live music. It is free and open to the public.", ("free", None)),
+    ("Skate nights with themes every week; festivities are free to attend.", ("free", None)),
+    ("Name your price $0.00 – support the theater!", ("pwyw", None)),
+    ("Prices vary by date and time. Reserve ahead.", ("paid", None)),
+    ("Carolers in the lobby, included with Museum admission.", ("paid", None)),
+    ("Cost: $10 CASH at the door", ("paid", (10.0, 10.0))),
+    ("General admission tickets $25, VIP $60", ("paid", (25.0, 60.0))),
+])
+def test_price_evidence(text, expected):
+    from denver_events.normalize import price_evidence
+    assert price_evidence(text) == expected
+
+
+def test_zero_price_with_tickets_required_is_paid():
+    e = ev(price_min=0.0, price_max=0.0, description="*Tickets are required. You can purchase your tickets HERE.")
+    classify_price(e, SRC)
+    assert e.price_type == "paid" and e.price_inferred and e.price_min is None
+
+
+def test_date_only_end_on_start_day_is_dropped():
+    o = {"@type": "Event", "name": "Ensembles", "startDate": "2026-12-02T19:30:00-07:00", "endDate": "2026-12-02"}
+    assert event_from_jsonld(o, SRC).end is None
+
+
+def test_closures_are_not_events():
+    from denver_events.pipeline import JUNK
+    assert JUNK.search("Air & Space Museum Closure") and JUNK.search("Library Closed for Holiday")
+    assert not JUNK.search("Closing Night Party") and not JUNK.search("Disclosure DJ Set")
+
+
+def test_sports_record_does_not_absorb_invented_end():
+    a = ev(source="avalanche", source_id="1", title="Colorado Avalanche vs. Washington Capitals", venue="Ball Arena", tags=["no_end"])
+    b = ev(source="allevents", title="Colorado Avalanche vs Washington Capitals", venue="Ball Arena",
+           end=datetime(2026, 12, 5, 21, 0, tzinfo=TZ))
+    out = merge_duplicates([a, b], {"avalanche": 4})
+    assert len(out) == 1 and out[0].end is None

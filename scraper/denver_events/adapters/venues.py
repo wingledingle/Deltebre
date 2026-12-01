@@ -84,7 +84,9 @@ def denverzoo(ctx: Ctx, src: Source) -> Iterator[Event]:
         times = re.findall(r"\d{1,2}(?::\d{2})?\s*[ap]\.?m", dtxt, re.I)
         st = combine(d, parse_time(times[0]) if times else None)
         en = combine(d, parse_time(times[1])) if len(times) > 1 else None
+        pr = _detail_prices(ctx, a["href"])
         yield Event(source=src.key, title=clean_title(title), start=st, end=en if en and en > st else None,
+                    price_min=pr[0] if pr else None, price_max=pr[1] if pr else None,
                     all_day=not times, url=a["href"], description=_txt(c.select_one(".urbi-card__description")),
                     image=_img(c.select_one("img")), venue="Denver Zoo", address=src.default_address)
 
