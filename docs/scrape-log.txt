@@ -1,43 +1,5 @@
 Scraping denver: 39 sources, 60 days -> ../data/events.db
-  [ok  ] hq                  25 events     0.8s  
+  [ok  ] hq                  25 events     0.9s  
   [ok  ] oriental            18 events     1.1s  
-  [ok  ] msudenver           21 events     1.7s  
+  [ok  ] msudenver           21 events     3.1s  
   [ok  ] arapahoelibraries   283 events     3.3s  
-  [ok  ] meetup              46 events     4.2s  
-  [ok  ] globehall           15 events     3.1s  
-  [ok  ] redrocks            32 events     5.3s  
-  [ok  ] lostlake            15 events     2.7s  
-  [ok  ] improv              29 events     1.2s  
-  [ok  ] larimerlounge       52 events     5.4s  
-  [ok  ] jeffcolibrary     1056 events     7.3s  
-  [ok  ] comedylounge         6 events     1.4s  
-  [ok  ] buntport            11 events     1.9s  
-  [ok  ] cervantes           51 events     7.8s  
-  [ok  ] fourmile             5 events     2.1s  
-  [ok  ] botanicgardens       2 events     4.5s  
-  [ok  ] swallowhill          8 events    12.7s  
-  [ok  ] dcpa                 9 events    14.1s  
-  [ok  ] butterfly           33 events    11.1s  
-  [ok  ] denverzoo            2 events    12.7s  
-  [ok  ] larimersquare       15 events     7.9s  
-  [ok  ] wings                7 events    14.5s  
-  [ok  ] clyffordstill       20 events    18.5s  
-  [ok  ] avalanche           14 events     0.5s  
-  [ok  ] nuggets             15 events     1.8s  
-  [ok  ] broncos              2 events     0.5s  
-  [EMPTY] rockies              0 events     0.8s  
-  [EMPTY] cityparkjazz         0 events     2.1s  
-  [ok  ] mcgregor            32 events    11.3s  
-  [ok  ] santafe             11 events     8.1s  
-  [EMPTY] levitt               0 events     5.8s  
-  [ok  ] stanley             44 events    15.6s  
-  [ok  ] dairyblock          53 events    20.4s  
-  [ok  ] do303             2789 events    50.3s  
-  [ok  ] visitdenver         35 events    52.3s  
-  [ok  ] allevents          274 events    74.1s  
-  [ok  ] westword          1171 events    74.4s  
-  [ok  ] denverastro         10 events    77.8s  
-  [ok  ] eventbrite        4877 events   784.2s  
-
-{'raw': 11088, 'out_of_area': 1640, 'deduped': 8132, 'sources_live': 36, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 39, 'requests': 750, 'seconds': 785.6}
-exit=0
