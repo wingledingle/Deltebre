@@ -138,6 +138,13 @@ def _squarespace_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
                 end = None
             addr_el = art.select_one(".eventlist-meta-address")
             addr = addr_el.get_text(" ", strip=True).replace("(map)", "").strip() if addr_el else ""
+            maplink = art.select_one("a.eventlist-meta-address-maplink[href]")
+            street = ""
+            if maplink:
+                from urllib.parse import parse_qs, urlparse, unquote
+                q = parse_qs(urlparse(maplink["href"]).query).get("q", [""])[0]
+                street = re.sub(r"\s+United States$", "", unquote(q)).strip()
+                street = re.sub(r"\s+(Denver|Aurora|Lakewood|Englewood),", r", \1,", street)
             img = art.select_one("img")
             yield Event(
                 source=src.key, source_id=a["href"], title=clean_title(a.get_text(" ", strip=True)),
@@ -145,7 +152,7 @@ def _squarespace_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
                 description=clean_text(_txt_of(art.select_one(".eventlist-excerpt"))),
                 image=(img.get("data-src") or img.get("src") or "") if img else "",
                 venue=src.default_venue if not addr or addr.lower() == src.default_venue.lower() else addr,
-                address=src.default_address,
+                address=street if re.match(r"\d", street) else src.default_address,
                 tags=["run"] if d1 != d0 else [],
             )
 

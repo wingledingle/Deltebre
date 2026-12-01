@@ -147,8 +147,11 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
         inferred = False
         if det.get("free_event"):
             is_free = True
-        elif "$" in info:
+        elif "$" in info and any(v > 0 for v in _prices_in(info)) and \
+                not re.search(r"\b(use code|promo|\boff\b|discount)", info, re.I):
             is_free = False
+        elif "$" in info and _prices_in(info) and all(v == 0 for v in _prices_in(info)):
+            is_free = True          # "Tickets: $0"
         elif TICKET_SELLERS.search(tix_url):
             is_free, inferred = False, True
         else:
@@ -264,13 +267,18 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
             ctx.warn(f"eventbrite price {ev.url}: {e}")
         return None
 
-    paid = [ev for ev in found if ev.is_free is False and ev.url and within(ctx, ev)]
+    todo = [ev for ev in found if ev.url and within(ctx, ev)]
     with ThreadPoolExecutor(src.config.get("detail_workers", 6)) as ex:
-        for ev, pr in zip(paid, ex.map(price_of, paid)):
-            if pr:
-                ev.price_min, ev.price_max = pr
-                if pr[1] == 0:
-                    ev.is_free = True
+        for ev, pr in zip(todo, ex.map(price_of, todo)):
+            if not pr:
+                continue
+            if pr[1] == 0:
+                ev.is_free, ev.price_min, ev.price_max = True, None, None
+            elif pr[0] == 0:            # free tier plus paid tiers ("free for members, $15 for non-members")
+                ev.is_free, ev.price_min, ev.price_max = False, 0.0, pr[1]
+            else:
+                ev.is_free, ev.price_min, ev.price_max = False, pr[0], pr[1]
+    paid = todo
     ctx.stats["price_pages"] = len(paid)
     yield from found
 
@@ -328,6 +336,11 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
 
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(one, events))
+
+
+def _prices_in(text: str) -> list[float]:
+    from ..normalize import parse_prices
+    return parse_prices(text)
 
 
 def _f(x):

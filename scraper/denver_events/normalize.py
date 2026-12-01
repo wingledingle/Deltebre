@@ -185,7 +185,8 @@ _TICKET_WORDS = re.compile(
     r"(tickets?|admission|entry|cost|price[sd]?|fees?|cover|registration|register|per person|/person|adults?|"
     r"general admission|\bga\b|members?|non-?members?|students?|seniors?|kids?|children|at the door|presale|"
     r"advance|day of|door|rsvp|class|session|workshop|seat|pricing|\bper\b|each|slot|package|\bpp\b|"
-    r"^\s*/\s*\d*\s*(min|minutes?|hours?|hr|person|session|class|night|day|week|ticket|couple|family)\b)", re.I | re.M)
+    r"^\s*/\s*\d*\s*(min|minutes?|hours?|hr|person|session|class|night|day|week|ticket|couple|family)\b|"
+    r"\(\s*$)", re.I | re.M)
 _NOT_TICKET_WORDS = re.compile(
     r"(million|billion|thousand|\bk\b|raise[ds]?|goal|donat\w*|fund\w*|match\w*|grant|mimosas?|drinks?|beers?|"
     r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"
@@ -245,6 +246,9 @@ def price_evidence(text: str):
 
 def classify_price(ev: Event, src: Source) -> None:
     """Decide free / paid / unknown using explicit data first, then text cues, then source defaults."""
+    if ev.price_text and re.search(r"\$\s?\d+(?:\.\d\d)?\s*off\b|\buse code\b|\bpromo(?: code)?\b|\bcoupon\b|"
+                                   r"\d+%\s*off\b", ev.price_text, re.I):
+        ev.price_text = ""          # "Use code dostuff for $10 off" is a promotion, not the price
     if ev.price_text and ev.price_min is None:
         vals = parse_prices(ev.price_text)
         if vals:
@@ -486,11 +490,15 @@ def is_duplicate(a: Event, b: Event) -> bool:
             return True   # e.g. "Avalanche v Stars" at "Pepsi Center" vs "Ball Arena"
     if not venues_compatible(a, b):
         return False   # e.g. two different "Trivia Night"s on the same day
-    if bool(a.venue) != bool(b.venue) and _generic(a.title) and \
+    if bool(a.venue) != bool(b.venue) and (_generic(a.title) or _generic(b.title)) and \
             (a.all_day or b.all_day or abs((a.start - b.start).total_seconds()) > 600):
         return False   # a venue-less "Open Mic" would otherwise match every open mic in town
     if dedupe_key(a) == dedupe_key(b):
         return times_compatible(a, b) or a.ongoing_hint or b.ongoing_hint
+    if (not a.venue or not b.venue) and not (dedupe_key(a) == dedupe_key(b)):
+        from difflib import SequenceMatcher
+        if SequenceMatcher(None, norm_title(a.title), norm_title(b.title)).ratio() < 0.9:
+            return False    # without a venue to confirm it, only near-identical titles count
     return times_compatible(a, b) and title_similar(a, b) and (
         bool(_venue_tokens(canonical_venue(a.venue)) & _venue_tokens(canonical_venue(b.venue)))
         or canonical_venue(a.venue) == canonical_venue(b.venue) or not (a.venue and b.venue))
@@ -615,6 +623,7 @@ def _same_title(a: Event, b: Event) -> bool:
 
 
 def absorb_into_ongoing(events: list[Event], priority: dict[str, int]) -> list[Event]:
+    from difflib import SequenceMatcher
     """A one-day copy of an ongoing event (e.g. AllEvents' 'Zoo Lights' tonight vs Visit Denver's
     'Zoo Lights, Nov 20 – Jan 3') shows up twice. Fold such copies into the ongoing record."""
     ongoing = [e for e in events if e.end and e.end - e.start > timedelta(days=1)]
@@ -634,8 +643,10 @@ def absorb_into_ongoing(events: list[Event], priority: dict[str, int]) -> list[E
         words = {w for w in _STOP.sub(" ", _full_norm(e.title)).split() if len(w) > 3}
         for w in words:
             for o in by_word.get(w, []):
+                both_placed = bool(o.venue) and bool(e.venue)
+                near_same = SequenceMatcher(None, _full_norm(o.title), _full_norm(e.title)).ratio() >= 0.9
                 if o.start.date() <= e.start.date() <= o.end.date() and venues_compatible(o, e) \
-                        and _same_title(o, e) \
+                        and (both_placed or near_same) and _same_title(o, e) \
                         and not (e.ticket_url and o.ticket_url and e.ticket_url != o.ticket_url and e.price_min):
                     target = o
                     break

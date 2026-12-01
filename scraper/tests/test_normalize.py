@@ -198,7 +198,7 @@ def test_dedupe_title_containment_same_venue():
 
 def test_jsonld_midnight_utc_is_date_only():
     o = {"@type": "Event", "name": "Imminence", "startDate": "2026-12-03T00:00:00+00:00"}
-    e = event_from_jsonld(o, SRC)
+    e = event_from_jsonld(o, Source("t", "T", "https://x.org", "jsonld", "x", config={"midnight_utc_is_date": True}))
     assert e.start.date() == date(2026, 12, 3) and e.all_day
 
 
@@ -412,3 +412,31 @@ def test_exchange_fee_in_next_sentence_does_not_replace_ticket_price():
 def test_price_per_time_slot_counts():
     from denver_events.normalize import price_evidence
     assert price_evidence("Studio address (80211). $150 / 5 min chat with Santa + buffer") == ("paid", (150.0, 150.0))
+
+
+
+# ---- accuracy audit 4 (seed 31337) regressions
+def test_midnight_utc_is_a_real_time_by_default():
+    o = {"@type": "Event", "name": "St Nicholas Potluck", "startDate": "2026-12-07T00:00:00Z"}
+    e = event_from_jsonld(o, SRC)
+    assert not e.all_day and (e.start.month, e.start.day, e.start.hour) == (12, 6, 17)
+
+
+def test_promo_code_is_not_a_price():
+    e = ev(price_text="Use Code: dostuff for $10 off tickets")
+    classify_price(e, SRC)
+    assert e.price_min is None and e.price_type == "unknown"
+
+
+def test_session_prices_in_parentheses():
+    from denver_events.normalize import price_evidence
+    text = "Choose a session: Wreaths ($70), Ornaments ($70), Garland ($70) or the Workshop ($65)."
+    assert price_evidence(text) == ("paid", (65.0, 70.0))
+
+
+def test_venueless_generic_record_does_not_absorb_other_events():
+    a = ev(source="allevents", title="Kids' Matinee: The Playmakers, A Christmas Carol, an Interactive Event.", venue="")
+    b = ev(source="westword", title="A Christmas Carol", venue="The Commons")
+    c = ev(source="eventbrite", title="Christmas Concert", venue="Bethany Lutheran Church", source_id="9")
+    out = merge_duplicates([a, b, c], {})
+    assert len(out) == 3

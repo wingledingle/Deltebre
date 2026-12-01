@@ -139,7 +139,8 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             ev.venue = re.sub(r"^hosted by\s+", "", ev.venue or "", flags=re.I).strip()
             if re.match(r"^\d+\s+\S+.*\b(st|street|ave|avenue|blvd|rd|road|dr|drive|pkwy|way|pl|ct|ln)\b", ev.venue, re.I):
                 ev.address, ev.venue = ev.address or ev.venue, ""    # a street address isn't a venue name
-            if not ev.venue:
+            if not ev.venue and not (src.config.get("no_default_venue_if") and
+                                     re.search(src.config["no_default_venue_if"], ev.title, re.I)):
                 ev.venue = src.default_venue
             if not ev.url:
                 ev.url = src.homepage   # always give people somewhere to click
@@ -148,10 +149,13 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 ev.image = urljoin(ev.url or src.homepage, ev.image) if not ev.image.startswith("data:") else ""
             if re.fullmatch(r"\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*", ev.address or ""):
                 ev.address = ""           # raw coordinates are not an address
-            own_venue = not ev.venue or not src.default_venue or ev.venue == src.default_venue \
-                or (src.default_venue.lower() in ev.venue.lower()) or (ev.venue.lower() in src.name.lower())
-            ev.address = clean_address(ev.address or (src.default_address if own_venue or src.kind != "venue" or
-                                                      src.default_venue == "" else ""))
+            from .normalize import canonical_venue as _cv
+            _src_tokens = {w for w in re.findall(r"[a-z]{4,}", f"{src.name} {src.default_venue}".lower())}
+            own_venue = not ev.venue or ev.venue == src.default_venue \
+                or bool(_src_tokens & set(re.findall(r"[a-z]{4,}", _cv(ev.venue)))) \
+                or (ev.venue.lower() in src.name.lower())
+            ev.address = clean_address(ev.address or (src.default_address if ev.venue and (own_venue or src.kind != "venue")
+                                                      else ""))
             # "Doors: 7PM Show: 8PM" in the description while we show 7 pm: use the show time
             ds = re.search(r"doors?\s*(?:open)?\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?).{0,40}?"
                            r"(?:show|music|performance|concert)\s*(?:starts?|begins?)?\s*:?\s*"
