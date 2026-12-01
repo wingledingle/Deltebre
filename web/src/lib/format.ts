@@ -36,7 +36,8 @@ export function fmtTime(iso: string) {
 }
 
 export function fmtEventTime(e: EventItem) {
-  if (e.all_day) return "All day";
+  if (e.all_day) return "Time not listed";
+  if (e.tags?.includes("doors")) return `Doors ${fmtTime(e.start)}`;   // the source only gives the doors time
   const s = fmtTime(e.start);
   if (e.end && e.end.slice(0, 10) === e.start.slice(0, 10) && !e.ongoing) {
     const end = fmtTime(e.end);
@@ -75,8 +76,8 @@ export function priceLabel(e: EventItem) {
   return "Price TBA";
 }
 
-export function timeBucket(e: EventItem): "All day" | "Morning" | "Afternoon" | "Evening" | "Late night" {
-  if (e.all_day) return "All day";
+export function timeBucket(e: EventItem): "Time not listed" | "Morning" | "Afternoon" | "Evening" | "Late night" {
+  if (e.all_day) return "Time not listed";
   const { h } = wallClock(e.start);
   if (h < 12) return "Morning";
   if (h < 17) return "Afternoon";

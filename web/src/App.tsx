@@ -17,7 +17,7 @@ const DEFAULTS = {
   neighborhood: "", time_of_day: "", sort: "time", event: "", layout: "list",
 };
 const PAGE = 48;
-const BUCKETS = ["Morning", "Afternoon", "Evening", "Late night", "All day"] as const;
+const BUCKETS = ["Morning", "Afternoon", "Evening", "Late night", "Time not listed"] as const;
 
 /** Denver's current date, re-checked every minute so a tab left open past midnight rolls over. */
 function useToday() {

@@ -419,6 +419,12 @@ def _absorb(best: Event, other: Event) -> None:
         best.lat, best.lng = other.lat, other.lng
     if best.all_day and not other.all_day and best.start.date() == other.start.date():
         best.start, best.all_day = other.start, False
+        if "doors" in other.tags and "doors" not in best.tags:
+            best.tags.append("doors")     # the only time we have is when doors open
+    elif "doors" in best.tags and not other.all_day and "doors" not in other.tags \
+            and best.start.date() == other.start.date() and other.start > best.start:
+        best.start = other.start          # aggregator gave doors time; this source has the show time
+        best.tags.remove("doors")
         best.end = best.end if best.end and best.end > other.start else other.end
     # price: explicit evidence beats inference, inference beats unknown
     rank = lambda e: 0 if e.price_type == "unknown" else (1 if e.price_inferred else 2)  # noqa: E731

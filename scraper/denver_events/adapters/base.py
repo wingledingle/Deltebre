@@ -129,13 +129,17 @@ def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
     if venue.lower() in ("online", "virtual", "online event"):
         return None
     pmin, pmax, turl, ptext, is_free = _offers(o)
+    if end and (end <= start or end - start > timedelta(hours=14)) and not is_date_only(o.get("endDate")):
+        end = None   # e.g. a show "ending" at 1 pm the next day: a source typo, not 17 hours of music
     ev = Event(
-        source=src.key, title=title, start=start, end=end if end and end >= start else None,
-        all_day=is_date_only(sd), url=o.get("url") or o.get("@id") or "",
+        source=src.key, title=title, start=start, end=end,
+        all_day=is_date_only(sd), url=o.get("url") or (o.get("@id") if str(o.get("@id", "")).startswith("http") else "") or "",
         description=clean_text(o.get("description")), image=img_url(o.get("image")),
         venue=venue or src.default_venue, address=clean_text(address, 200) or src.default_address,
         lat=lat, lng=lng, price_min=pmin, price_max=pmax, price_text=ptext, ticket_url=turl, is_free=is_free,
     )
+    if not ev.url and turl:
+        ev.url = turl            # no event page: the ticket page is the most specific link we have
     if isinstance(o.get("url"), str) and o["url"].startswith("/"):
         ev.url = src.homepage.rstrip("/") + o["url"]
     return ev

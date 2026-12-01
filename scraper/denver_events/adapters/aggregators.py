@@ -150,7 +150,8 @@ def do303(ctx: Ctx, src: Source) -> Iterator[Event]:
             neighborhood=v.get("district_name") or "",
             lat=sv.get("latitude"), lng=sv.get("longitude"),
             is_free=is_free, price_inferred=inferred, price_text=info, ticket_url=tix_url, age_restriction=age,
-            categories=[e.get("category")] if e.get("category") else [], tags=list(e.get("genres") or []),
+            categories=[e.get("category")] if e.get("category") else [],
+            tags=list(e.get("genres") or []) + (["doors"] if det.get("show_doors") else []),
         )
 
 
