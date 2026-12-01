@@ -121,3 +121,20 @@ def test_no_path_traversal(client):
 
 def test_negative_limit_rejected(client):
     assert client.get(f"/api/events?from={D1}&limit=-1").status_code == 422
+
+
+def test_calendar_feed_for_saved_ids(client):
+    r = client.get("/api/calendar.ics?ids=a&ids=b&name=Mine")
+    body = r.text
+    assert r.status_code == 200 and body.count("BEGIN:VEVENT") == 2 and "X-WR-CALNAME:Mine" in body
+    assert "REFRESH-INTERVAL" in body
+
+
+def test_calendar_feed_for_filtered_view(client):
+    body = client.get("/api/calendar.ics?price=free&days=10").text
+    assert body.count("BEGIN:VEVENT") == 2 and "Free" in body       # a and f are free; ongoing e excluded
+
+
+def test_health_reports_freshness(client):
+    j = client.get("/api/health").json()
+    assert j["ok"] is True and "fresh" in j

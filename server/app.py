@@ -19,7 +19,16 @@ DB = os.environ.get("EVENTS_DB", str(ROOT / "data" / "events.db"))
 DIST = ROOT / "web" / "dist"
 TZ = ZoneInfo("America/Denver")
 
-app = FastAPI(title="Mile High Happenings API", version="1.0")
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    REFRESH.start()        # defined below; looked up when the app starts
+    yield
+
+
+app = FastAPI(title="Mile High Happenings API", version="1.0", lifespan=_lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
@@ -221,27 +230,126 @@ def _fold(line: str) -> str:
     return "\r\n ".join(out)
 
 
-def ics(ev: dict) -> str:
+def _vevent(ev: dict, stamp: str) -> list[str]:
     st = datetime.fromisoformat(ev["start"])
     en = datetime.fromisoformat(ev["end"]) if ev["end"] else st + timedelta(hours=2)
-    if ev["all_day"]:
-        dt = f"DTSTART;VALUE=DATE:{st:%Y%m%d}\r\nDTEND;VALUE=DATE:{(en.date() + timedelta(days=1)):%Y%m%d}"
+    if ev["all_day"] or ev.get("ongoing"):
+        end_day = en.date() if ev.get("ongoing") else st.date()
+        dt = [f"DTSTART;VALUE=DATE:{st:%Y%m%d}", f"DTEND;VALUE=DATE:{(end_day + timedelta(days=1)):%Y%m%d}"]
     else:
         fmt = lambda d: d.astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")  # noqa: E731
-        dt = f"DTSTART:{fmt(st)}\r\nDTEND:{fmt(en)}"
+        dt = [f"DTSTART:{fmt(st)}", f"DTEND:{fmt(en)}"]
     loc = ", ".join(x for x in (ev["venue"], ev["address"]) if x)
+    desc = (ev.get("description") or "")[:800]
+    price = {"free": "Free", "paid": ev.get("price_text") or "Ticketed"}.get(ev.get("price_type"), "")
+    return ["BEGIN:VEVENT", f"UID:{ev['id']}@milehighhappenings", f"DTSTAMP:{stamp}", *dt,
+            f"SUMMARY:{_ics_escape(ev['title'])}", f"LOCATION:{_ics_escape(loc)}",
+            f"DESCRIPTION:{_ics_escape((price + chr(10) if price else '') + desc + chr(10) + ev['url'])}",
+            *([f"URL:{ev['url']}"] if ev.get("url") else []), "END:VEVENT"]
+
+
+def ics_calendar(events: list[dict], name: str = "Mile High Happenings") -> str:
     stamp = datetime.now(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ")
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mile High Happenings//EN", "BEGIN:VEVENT",
-             f"UID:{ev['id']}@milehighhappenings", f"DTSTAMP:{stamp}", *dt.split("\r\n"),
-             f"SUMMARY:{_ics_escape(ev['title'])}", f"LOCATION:{_ics_escape(loc)}",
-             f"DESCRIPTION:{_ics_escape((ev['description'] or '')[:800] + chr(10) + ev['url'])}",
-             f"URL:{ev['url']}", "END:VEVENT", "END:VCALENDAR"]
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mile High Happenings//EN", "CALSCALE:GREGORIAN",
+             f"X-WR-CALNAME:{_ics_escape(name)}", "X-WR-TIMEZONE:America/Denver",
+             "REFRESH-INTERVAL;VALUE=DURATION:PT12H", "X-PUBLISHED-TTL:PT12H"]
+    for ev in events:
+        lines += _vevent(ev, stamp)
+    lines.append("END:VCALENDAR")
     return "\r\n".join(_fold(x) for x in lines) + "\r\n"
+
+
+def ics(ev: dict) -> str:
+    return ics_calendar([ev], ev["title"])
+
+
+@app.get("/api/calendar.ics")
+def calendar_feed(
+    ids: list[str] = Query(default=[]), price: str = "all", category: list[str] = Query(default=[]),
+    source: list[str] = Query(default=[]), q: str = "", neighborhood: str = "", time_of_day: str = "",
+    days: int = Query(30, ge=1, le=60), name: str = "",
+):
+    """A subscribable calendar: either specific events (a viewer's saved list) or any filtered view.
+    Calendar apps re-fetch the same URL, so the feed stays current as listings change."""
+    with db() as con:
+        if ids:
+            rows = con.execute(f"SELECT * FROM events WHERE id IN ({','.join('?' * len(ids[:300]))}) ORDER BY start",
+                               ids[:300]).fetchall()
+            title = name or "My saved Denver events"
+        else:
+            today = datetime.now(TZ).date()
+            where, args = _filters(price, category, source, q, neighborhood, "", time_of_day)
+            where = ["ongoing = 0", "day BETWEEN ? AND ?"] + where
+            args = [today.isoformat(), (today + timedelta(days=days)).isoformat()] + args
+            rows = con.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY start LIMIT 2000",
+                               args).fetchall()
+            bits = [x for x in (("Free" if price == "free" else "Paid" if price == "paid" else ""), *category, q) if x]
+            title = name or ("Denver events" + (f" – {', '.join(bits)}" if bits else ""))
+    return Response(ics_calendar([row_to_event(r) for r in rows], title[:80]), media_type="text/calendar",
+                    headers={"Content-Disposition": 'inline; filename="denver-events.ics"', "Cache-Control": "max-age=1800"})
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": os.path.exists(DB)}
+    """Liveness plus data freshness, for uptime monitors and container health checks."""
+    if not os.path.exists(DB):
+        return JSONResponse({"ok": False, "reason": "no data yet"}, status_code=503)
+    with db() as con:
+        run = con.execute("SELECT finished, sources_ok, sources_total, deduped_total FROM runs "
+                          "WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    if not run:
+        return {"ok": True, "fresh": False, "reason": "no completed scrape"}
+    age_h = (datetime.now(TZ) - datetime.fromisoformat(run["finished"])).total_seconds() / 3600
+    return {"ok": True, "fresh": age_h < 36, "data_age_hours": round(age_h, 1), "last_refresh": run["finished"],
+            "sources_live": run["sources_ok"], "sources_total": run["sources_total"], "events": run["deduped_total"],
+            "refreshing": REFRESH.running, "next_refresh": REFRESH.next_run}
+
+
+# ----------------------------------------------------------------------------- built-in daily refresh
+
+class _Refresher:
+    """Runs the scraper in a subprocess every REFRESH_HOURS (default off; the Docker image sets 24)."""
+
+    def __init__(self):
+        self.hours = float(os.environ.get("REFRESH_HOURS", "0") or 0)
+        self.running = False
+        self.next_run: Optional[str] = None
+        self._thread = None
+
+    def start(self):
+        import threading
+        if self.hours <= 0 or self._thread:
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="refresher")
+        self._thread.start()
+
+    def _loop(self):
+        import subprocess
+        import sys
+        import time as _t
+        while True:
+            stale = True
+            try:
+                with db() as con:
+                    r = con.execute("SELECT finished FROM runs WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+                if r:
+                    age = (datetime.now(TZ) - datetime.fromisoformat(r["finished"])).total_seconds() / 3600
+                    stale = age >= self.hours
+            except HTTPException:
+                pass
+            if stale:
+                self.running = True
+                try:
+                    subprocess.run([sys.executable, "-m", "denver_events", "scrape", "--db", DB],
+                                   cwd=str(ROOT / "scraper"), timeout=3 * 3600, check=False)
+                finally:
+                    self.running = False
+            nxt = datetime.now(TZ) + timedelta(hours=self.hours)
+            self.next_run = nxt.isoformat(timespec="minutes")
+            _t.sleep(self.hours * 3600 if stale else 1800)
+
+
+REFRESH = _Refresher()
 
 
 if DIST.exists():
