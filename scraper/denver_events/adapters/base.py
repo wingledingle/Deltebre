@@ -127,7 +127,10 @@ def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
             pass
     elif isinstance(loc, str):
         venue = loc
-    if venue.lower() in ("online", "virtual", "online event"):
+    if venue.lower() in ("online", "virtual", "online event", "virtual event"):
+        return None
+    if (isinstance(loc, dict) and loc.get("@type") == "VirtualLocation") or \
+            "OnlineEventAttendanceMode" in str(o.get("eventAttendanceMode", "")):
         return None
     pmin, pmax, turl, ptext, is_free = _offers(o)
     if src.config.get("ld_zero_is_unknown") and pmax == 0:

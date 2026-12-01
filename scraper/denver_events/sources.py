@@ -70,9 +70,10 @@ DENVER: list[Source] = [
     S("globehall", "Globe Hall", "https://globehall.com/", "rhp", "RHP WordPress plugin", default_free=False,
       default_categories=["Music"], default_venue="Globe Hall", default_address="4483 Logan St, Denver, CO 80216"),
     S("larimerlounge", "Larimer Lounge", "https://larimerlounge.com/", "rhp", "RHP WordPress plugin",
-      default_free=False, default_categories=["Music"], default_address="2721 Larimer St, Denver, CO 80205"),
+      default_free=False, default_categories=["Music"], default_venue="Larimer Lounge",
+      default_address="2721 Larimer St, Denver, CO 80205"),
     S("lostlake", "Lost Lake Lounge", "https://lost-lake.com/", "rhp", "RHP WordPress plugin", default_free=False,
-      default_categories=["Music"], default_address="3602 E Colfax Ave, Denver, CO 80206"),
+      default_categories=["Music"], default_venue="Lost Lake Lounge", default_address="3602 E Colfax Ave, Denver, CO 80206"),
     S("swallowhill", "Swallow Hill Music", "https://swallowhillmusic.org/concerts/", "swallowhill", "HTML grid",
       default_free=False, default_categories=["Music"], default_address="71 E Yale Ave, Denver, CO 80210"),
 
@@ -86,7 +87,7 @@ DENVER: list[Source] = [
       config={"urls": ["https://www.denvercomedylounge.com/"]}, default_free=False, default_categories=["Comedy"],
       default_venue="Denver Comedy Lounge", default_address="1556 Blake St, Denver, CO 80202"),
     S("buntport", "Buntport Theater", "https://buntport.com", "tribe", "The Events Calendar REST API",
-      default_categories=["Theatre & Dance"], default_address="717 Lipan St, Denver, CO 80204"),
+      default_categories=["Theatre & Dance"], default_venue="Buntport Theater", default_address="717 Lipan St, Denver, CO 80204"),
 
     # ------------------------------------------------------------------ museums, attractions, culture
     S("denverzoo", "Denver Zoo", "https://denverzoo.org/things-to-do/", "denverzoo", "HTML cards",
@@ -102,7 +103,7 @@ DENVER: list[Source] = [
       default_categories=["Outdoors & Fitness"], default_venue="Denver Botanic Gardens",
       default_address="1007 York St, Denver, CO 80206"),
     S("fourmile", "Four Mile Historic Park", "https://www.fourmilepark.org", "tribe", "The Events Calendar REST API",
-      default_categories=["Learning & Talks"], default_address="715 S Forest St, Denver, CO 80246"),
+      default_categories=["Learning & Talks"], default_venue="Four Mile Historic Park", default_address="715 S Forest St, Denver, CO 80246"),
     S("wings", "Wings Over the Rockies", "https://wingsmuseum.org", "tribe", "The Events Calendar REST API",
       config={"detail_prices": True}, default_categories=["Learning & Talks"], default_address="7711 E Academy Blvd, Denver, CO 80230"),
     S("denverastro", "Denver Astronomical Society", "https://denverastro.org/events/", "jsonld", "schema.org JSON-LD",

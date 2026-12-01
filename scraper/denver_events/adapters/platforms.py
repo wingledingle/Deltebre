@@ -183,16 +183,22 @@ def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
             virtual = "virtual" in (d.get("title") or "").lower() or (d.get("isVirtual") is True)
             if virtual:
                 continue
+            desc = clean_text(d.get("description"))
+            held = re.search(r"\b(?:held|meets?|takes place|hosted|join us) at (?:the )?([A-Z][\w'&.\- ]{3,60}?)"
+                             r"(?=[,.(]|\s+(?:located|in|on|at)\b)", desc)
+            street = re.search(r"\b\d{2,6}\s+[NSEW]?\.?\s*[\w. ]{2,40}?\b(?:St|Street|Ave|Avenue|Blvd|Rd|Road|Dr|Drive|Way|Pkwy|Pl|Ct|Ln)\b\.?"
+                               r"(?:,?\s*(?:Suite|Ste|Unit|#)\s*\w+)?", desc)
             types = [ent.get("eventTypes", {}).get(t, {}).get("name", "") for t in d.get("typeIds") or []]
             auds = [ent.get("eventAudiences", {}).get(t, {}).get("name", "") for t in d.get("audienceIds") or []]
             yield Event(
                 source=src.key, source_id=str(e.get("id") or eid), title=clean_title(d["title"]), start=start,
                 end=parse_dt(d.get("end")), url=f"https://{lib}.bibliocommons.com/events/{e.get('id') or eid}",
                 description=clean_text(d.get("description")),
-                venue=f"{loc.get('name')}" if loc.get("name") else src.default_venue,
-                address=", ".join(x for x in (" ".join(x for x in (a.get("number"), a.get("street")) if x),
-                                              a.get("city"), a.get("state"), a.get("zip")) if x),
-                lat=_f(geo.get("lat")), lng=_f(geo.get("lng")),
+                venue=held.group(1).strip() if held else (f"{loc.get('name')}" if loc.get("name") else src.default_venue),
+                address=(street.group(0) if street else "") if held else
+                ", ".join(x for x in (" ".join(x for x in (a.get("number"), a.get("street")) if x),
+                                      a.get("city"), a.get("state"), a.get("zip")) if x),
+                lat=None if held else _f(geo.get("lat")), lng=None if held else _f(geo.get("lng")),
                 categories=[t for t in types if t], tags=[x for x in auds if x],
             )
         pg = data.get("events", {}).get("pagination", {})

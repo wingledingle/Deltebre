@@ -38,7 +38,10 @@ def _detail_prices(ctx: Ctx, url: str) -> tuple[float, float] | None:
         return None
     for t in page(["script", "style", "nav", "footer", "header"]):
         t.decompose()
-    main = page.select_one("main, article, [role=main], .entry-content, #content") or page
+    blocks = page.select("main, article, [role=main], .entry-content, #content")
+    main = max(blocks, key=lambda b: len(b.get_text(" ", strip=True)), default=page)
+    if len(main.get_text(" ", strip=True)) < 200:
+        main = page                     # an empty <main> shell: fall back to the whole page
     text = main.get_text(" ", strip=True)[:8000]
     evd = price_evidence(text)
     if evd and evd[0] in ("free", "pwyw"):
@@ -76,10 +79,7 @@ def redrocks(ctx: Ctx, src: Source) -> Iterator[Event]:
             continue
         seen.add(a["href"])
         series = re.match(r"^(https://www\.redrocksonline\.com/events/.+?-\d+)-\d+/?$", a["href"])
-        if series and sum(1 for x in s.select(".card-event a[href]") if x["href"].startswith(series.group(1) + "-")) >= 3:
-            link = series.group(1) + "/"     # "christmas-in-color-2/" lists every night; "-2-28/" moves daily
-        else:
-            link = a["href"]
+        link = a["href"]   # per-night page; the series root shows only the first night ("Event Over")
         tix = c.select_one(".buttons a[href]")
         img = c.select_one("img")
         yield Event(source=src.key, source_id=a["href"], title=clean_title(title), start=combine(d, parse_time(dtxt)), url=link,

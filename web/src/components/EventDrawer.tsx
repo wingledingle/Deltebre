@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import type { EventItem } from "../api";
 import { catMeta } from "../lib/categories";
-import { fmtEventTime, fmtLongDay, fmtRange, googleCalUrl, hostOf, mapsUrl, priceLabel } from "../lib/format";
+import { dailyHours, fmtEventTime, fmtLongDay, fmtRange, googleCalUrl, hostOf, mapsUrl, priceLabel } from "../lib/format";
 import { EventImage } from "./EventCard";
 
 interface Props {
@@ -117,7 +117,7 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
               <div>
                 <h3 className="sr-only">When</h3>
                 <p className="font-semibold">{e.ongoing ? fmtRange(e) : fmtLongDay(e.start.slice(0, 10))}</p>
-                <p className="text-stone-500 dark:text-stone-400">{e.ongoing ? "Multi-day / recurring" : `${fmtEventTime(e)}${e.all_day ? "" : " MT"}`}</p>
+                <p className="text-stone-500 dark:text-stone-400">{e.ongoing ? (e.all_day ? "Multi-day" : `Daily${dailyHours(e).replace(" ·", "")} MT`) : `${fmtEventTime(e)}${e.all_day ? "" : " MT"}`}</p>
               </div>
             </div>
             {(e.venue || e.address) && (

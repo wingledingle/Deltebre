@@ -114,3 +114,12 @@ export function hostOf(url: string) {
 }
 
 export { isToday, isTomorrow };
+
+/** " · 5 pm – 8:30 pm" for a multi-day event with daily hours (start time to the end's time), "" if untimed. */
+export function dailyHours(e: EventItem) {
+  if (e.all_day) return "";
+  const a = fmtTime(e.start);
+  const b = e.end ? fmtTime(e.end) : "";
+  if (a === "12 am" && (!b || b === "12 am" || b === "11 pm" || b === "11:59 pm")) return "";
+  return b && b !== a && b !== "11 pm" && b !== "11:59 pm" ? ` · ${a} – ${b}` : ` · from ${a}`;
+}

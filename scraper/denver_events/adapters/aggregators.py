@@ -273,6 +273,8 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                                 ps.append(float(of[k]))
                             except (KeyError, TypeError, ValueError):
                                 pass
+                if ps and max(ps) == 0 and re.search(r'"is_?[Ff]ree"\s*:\s*false', html):
+                    return (-1.0, -1.0)       # Eventbrite says not free; the $0 offer is a checkout placeholder
                 if ps:
                     if max(ps) == 0:          # free registration; the description may still price some attendees
                         extra = described_price(html)
@@ -287,6 +289,9 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
     with ThreadPoolExecutor(src.config.get("detail_workers", 6)) as ex:
         for ev, pr in zip(todo, ex.map(price_of, todo)):
             if not pr:
+                continue
+            if pr[0] < 0:
+                ev.is_free, ev.price_min, ev.price_max = False, None, None
                 continue
             if pr[1] == 0:
                 ev.is_free, ev.price_min, ev.price_max = True, None, None
@@ -317,7 +322,10 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
         page = soup(html)
         for t in page(["script", "style", "nav", "footer", "header"]):
             t.decompose()
-        main = page.select_one("main, article, [role=main], .tribe-events-single, .entry-content, #content") or page
+        blocks = page.select("main, article, [role=main], .tribe-events-single, .entry-content, #content")
+        main = max(blocks, key=lambda b: len(b.get_text(" ", strip=True)), default=page)
+        if len(main.get_text(" ", strip=True)) < 200:
+            main = page
         text = (adm.group(1) + ". " if adm else "") + main.get_text(" ", strip=True)[:6000]
         if need_time:   # "Hours: 9 a.m. – 3 p.m." / "Time: 10:00 AM - 2:00 PM"
             tm = re.search(r"\b(?:hours?|time|when|showtimes?|starts?)\s*:\s*[^.\n$]{0,60}?"
@@ -427,6 +435,29 @@ def jsonld_pages(ctx: Ctx, src: Source) -> Iterator[Event]:
 
 # --------------------------------------------------------------------------- Westword (per-day listings)
 
+_DATE_TOKEN = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b", re.I)
+
+
+def _times_for_date(occ: str, d) -> list:
+    """Times listed for date d in a multi-date occurrence string; [] when the string isn't date-segmented."""
+    from ..normalize import MONTHS
+    marks = [(m.start(), MONTHS[m.group(1)[:3].lower()], int(m.group(2))) for m in _DATE_TOKEN.finditer(occ)]
+    if len(marks) < 2:
+        return []
+    out = []
+    for i, (pos, mon, day) in enumerate(marks):
+        if (mon, day) != (d.month, d.day):
+            continue
+        seg = occ[pos: marks[i + 1][0] if i + 1 < len(marks) else len(occ)]
+        if re.search(r"\b(through|every)\b", seg, re.I):
+            return []
+        for tm in re.findall(r"\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?", seg, re.I):
+            pt = parse_time(tm)
+            if pt and pt not in out:
+                out.append(pt)
+    return out
+
+
 def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
     days = min((ctx.end.date() - ctx.start.date()).days, src.config.get("max_days", 30))
 
@@ -457,6 +488,11 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                 price = tix.get_text(" ", strip=True) if tix else ""
                 occ = (it.select_one(".event-occurrences") or it).get_text(" ", strip=True)
                 t = parse_time(occ)
+                day_times = _times_for_date(occ, d)
+                if len(day_times) > 1:          # several shows that day: one listing per show
+                    t = day_times[0]
+                elif day_times:
+                    t = day_times[0]
                 # "11:00 am – 12:30 pm" is a range; "2:00 pm | 7:00 pm" is two separate shows
                 rng = re.search(r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)", occ, re.I)
                 t_end = parse_time(rng.group(2)) if rng else None

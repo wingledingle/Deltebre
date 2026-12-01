@@ -3,7 +3,7 @@ import { memo, useState } from "react";
 import clsx from "clsx";
 import type { EventItem } from "../api";
 import { catMeta } from "../lib/categories";
-import { fmtEventTime, fmtRange, priceLabel } from "../lib/format";
+import { dailyHours, fmtEventTime, fmtRange, priceLabel } from "../lib/format";
 
 export function eventHref(id: string) {
   const p = new URLSearchParams(location.search);
@@ -112,7 +112,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
           <p className="flex items-center gap-1.5">
             <Clock size={14} className="shrink-0 text-stone-500 dark:text-stone-400" />
             <span className="truncate">
-              {showDate || e.ongoing ? `${fmtRange(e)}${e.ongoing ? "" : " · " + fmtEventTime(e)}` : fmtEventTime(e)}
+              {showDate || e.ongoing ? `${fmtRange(e)}${e.ongoing ? dailyHours(e) : " · " + fmtEventTime(e)}` : fmtEventTime(e)}
             </span>
           </p>
           {e.venue && (
