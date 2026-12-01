@@ -62,7 +62,7 @@ def _tribe_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
                 url=e.get("url", ""), description=clean_text(e.get("description") or e.get("excerpt")),
                 image=img.get("url", "") if isinstance(img, dict) else "",
                 venue=clean_title(v.get("venue", "")) if isinstance(v, dict) else src.default_venue,
-                address=addr or src.default_address,
+                address=addr,
                 lat=_f(v.get("geo_lat")) if isinstance(v, dict) else None,
                 lng=_f(v.get("geo_lng")) if isinstance(v, dict) else None,
                 price_text=cost if cost.lower() not in ("see below for pricing",) else "",
@@ -204,6 +204,14 @@ def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
 # --------------------------------------------------------------------------- Rockhouse Partners (RHP) WordPress plugin
 
 def rhp(ctx: Ctx, src: Source) -> Iterator[Event]:
+    evs = list(_rhp_inner(ctx, src))
+    if src.config.get("detail_prices", True):    # prices like "Drop-ins: $15" live on the event page
+        from .aggregators import _detail_price_pass
+        _detail_price_pass(ctx, src, [e for e in evs if within(ctx, e)])
+    yield from evs
+
+
+def _rhp_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
     """Used by Cervantes, Globe Hall, Larimer Lounge, Lost Lake and other Denver clubs."""
     html = ctx.http.get(src.config.get("url", src.homepage))
     s = soup(html)

@@ -76,7 +76,8 @@ JUNK = re.compile(
     r"(staff|faculty)\s*(/|and|&)\s*(staff|faculty)|for (department )?(staff|faculty)|financial aid (disbursement|refund)|"
     r"disbursement begins|executive board meeting|board of (directors|trustees) meeting|commission update|ce credits?|"
     r"continuing education credits?|banner (schedule|training)|museum closure|(museum|library|branch|park) closed|"
-    r"\bclosure\b|closed (for|on|to the public)|early closure|reduced hours)\b",
+    r"\bclosure\b|closed (for|on|to the public)|early closure|reduced hours|colorado gives day|giving tuesday|"
+    r"donation drive|donate (now|today|anytime))\b",
     re.I)
 ONLINE = re.compile(r"^(online|zoom|virtual|livestream|webinar|online event|google meet|microsoft teams)\b|"
                     r"\b(online|virtual|zoom) (only|event|webinar|class|session)\b|\bwebinar\b", re.I)
@@ -84,7 +85,7 @@ ONLINE = re.compile(r"^(online|zoom|virtual|livestream|webinar|online event|goog
 
 def is_ongoing(ev: Event) -> bool:
     span = (ev.end - ev.start) if ev.end else timedelta(0)
-    return span > timedelta(days=1) or "recurring" in ev.tags or "run" in ev.tags
+    return span > timedelta(days=1) or ("run" in ev.tags and span > timedelta(hours=12))
 
 
 def _row_to_event(r: sqlite3.Row) -> Event:
@@ -132,6 +133,11 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 continue
             if not base.within(ctx, ev):
                 continue
+            if re.search(r"\b(?:held|meets?|meeting|hosted|takes place|join us)\b[^.]{0,40}\b(?:via|on|over) zoom\b|"
+                         r"\bonline only\b|\bvirtual only\b", ev.description or "", re.I) \
+                    and not re.search(r"\bin[- ]person\b|\bhybrid\b", ev.description or "", re.I):
+                ctx.stats["online"] = ctx.stats.get("online", 0) + 1
+                continue
             if ONLINE.search(ev.venue or "") or ONLINE.search(ev.title) or \
                     re.search(r"\b(online|via zoom|zoom meeting|virtual(ly)?|livestream)\b", ev.address or "", re.I):
                 ctx.stats["online"] = ctx.stats.get("online", 0) + 1
@@ -157,8 +163,8 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             ev.address = clean_address(ev.address or (src.default_address if ev.venue and (own_venue or src.kind != "venue")
                                                       else ""))
             # "Doors: 7PM Show: 8PM" in the description while we show 7 pm: use the show time
-            ds = re.search(r"doors?\s*(?:open)?\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?).{0,40}?"
-                           r"(?:show|music|performance|concert)\s*(?:starts?|begins?)?\s*:?\s*"
+            ds = re.search(r"doors?\s*(?:open)?\s*(?:at|@)?\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?).{0,40}?"
+                           r"(?:show|music|performance|concert)\s*(?:starts?|begins?)?\s*(?:at|@)?\s*:?\s*"
                            r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)", ev.description or "", re.I | re.S)
             if ds and not ev.all_day:
                 from .normalize import parse_time as _pt
@@ -167,6 +173,19 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                     ev.start = ev.start.replace(hour=s_t.hour, minute=s_t.minute)
                     if "doors" in ev.tags:
                         ev.tags.remove("doors")
+            if ev.end is None and not ev.all_day and "no_end" not in ev.tags:
+                rg = re.search(r"(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?)\s*(?:–|—|-|to)\s*"
+                               r"(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?|midnight)", ev.description or "", re.I)
+                if rg:
+                    from .normalize import parse_time as _pt2
+                    t0 = _pt2(rg.group(1).replace(" ", ""))
+                    if t0 and (t0.hour, t0.minute) == (ev.start.hour, ev.start.minute):
+                        if rg.group(2).lower() == "midnight":
+                            ev.end = ev.start.replace(hour=23, minute=59)
+                        else:
+                            t1 = _pt2(rg.group(2).replace(" ", ""))
+                            if t1 and (t1.hour, t1.minute) > (t0.hour, t0.minute):
+                                ev.end = ev.start.replace(hour=t1.hour, minute=t1.minute)
             # "00:00" with no real end time is a placeholder for "time not given"
             if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
                     (ev.end is None or (ev.end.hour, ev.end.minute) in ((0, 0), (23, 59))):

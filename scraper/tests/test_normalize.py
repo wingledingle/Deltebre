@@ -440,3 +440,40 @@ def test_venueless_generic_record_does_not_absorb_other_events():
     c = ev(source="eventbrite", title="Christmas Concert", venue="Bethany Lutheran Church", source_id="9")
     out = merge_duplicates([a, b, c], {})
     assert len(out) == 3
+
+
+
+# ---- accuracy audit 5 (seed 777) regressions
+@pytest.mark.parametrize("text,expected", [
+    ("DJ Dungheap spins every week. 21+ FREE Every Saturday", ("free", None)),
+    ("Select a seated brunch ticket or General Admission for just a fraction of the cost", ("paid", None)),
+    ("Avg. DCPA ticket prices: $40-200", ("paid", (40.0, 200.0))),
+    ("Wreaths ($70), Ornaments ($70), Garland ($70), Workshop ($65)", ("paid", (65.0, 70.0))),
+    ("Drop-ins: $15 per student per class", ("paid", (15.0, 15.0))),
+])
+def test_round7_price_phrasings(text, expected):
+    from denver_events.normalize import price_evidence
+    assert price_evidence(text) == expected
+
+
+def test_price_range_tail_not_confused_with_times():
+    from denver_events.normalize import parse_prices
+    assert parse_prices("$40-200") == [40.0, 200.0]
+    assert parse_prices("$10 - 8pm doors") == [10.0]
+
+
+def test_different_locations_of_same_chain_do_not_merge():
+    a = ev(source="eventbrite", source_id="1", title="Gingerbread House Party at HashTAG Wheat Ridge", venue="HashTAG Wheat Ridge")
+    b = ev(source="allevents", title="Gingerbread House Party at HashTAG Downtown", venue="HashTAG Downtown Denver")
+    assert len(merge_duplicates([a, b], {})) == 2
+
+
+def test_recurring_daily_occurrence_is_not_ongoing():
+    from denver_events.pipeline import is_ongoing
+    assert not is_ongoing(ev(tags=["recurring"], end=datetime(2026, 12, 5, 21, 0, tzinfo=TZ)))
+    assert is_ongoing(ev(end=datetime(2026, 12, 20, 21, 0, tzinfo=TZ)))
+
+
+def test_donation_drives_are_not_events():
+    from denver_events.pipeline import JUNK
+    assert JUNK.search("Colorado Gives Day") and JUNK.search("Giving Tuesday Donation Drive")

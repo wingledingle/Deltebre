@@ -163,11 +163,17 @@ _NOT_FREE_CONTEXT = re.compile(
     r"free[- ]?style|free\s+spirit|free\s+fall|free\s+throw|freebird|free\s+jazz|hands[- ]free", re.I)
 
 
+_RANGE_TAIL = re.compile(r"\s*(?:–|—|-|to)\s*(\d{1,4}(?:,\d{3})*(?:\.\d{1,2})?)\b(?!\s*(?:%|am|pm|a\.m|p\.m|min|hour))", re.I)
+
+
 def parse_prices(text: str) -> list[float]:
     vals = []
     for m in _PRICE_RE.finditer(text or ""):
         try:
             vals.append(float(m.group(1).replace(",", "")))
+            tail = _RANGE_TAIL.match(text, m.end())
+            if tail:
+                vals.append(float(tail.group(1).replace(",", "")))
         except ValueError:
             pass
     return vals
@@ -198,12 +204,15 @@ _FREE_CUES = re.compile(
     r"complimentary admission|free for (all|everyone)|festivities are free|always free|is free\b|"
     r"\ba free\b(?:,?\s+[\w-]+){0,3}\s+(experience|event|concert|show|celebration|festival|party|workshop|class|"
     r"screening|program|performance|activity|gathering)|rsvp for free|free (concert|show|screening|community event|"
-    r"family event|outdoor (concert|movie)|performance))", re.I)
+    r"family event|outdoor (concert|movie)|performance)|(?:21\+|18\+|all ages)\s*[|·•\-–]?\s*free\b|"
+    r"\bfree\s*[|·•\-–]?\s*(?:21\+|18\+|all ages)|\bfree every\b|\bfree (?:weekly|nightly|monthly)\b|"
+    r"\bno tickets? (?:needed|required)\b)", re.I)
 _PAID_CUES = re.compile(
     r"(prices? vary|tickets? (are |is )?required|purchase (your |a )?tickets?|buy (your )?tickets?|"
     r"tickets? (are |go |now )?on sale|tickets? available|included with (museum |general |zoo |paid )?admission|"
     r"with (paid |general )?admission|registration fee|ticketed (event|exhibition|experience)|ticket tiers?|"
-    r"admission (fee|required|applies)|with the purchase of (your |a )?tickets?|timed[- ]entry tickets?)", re.I)
+    r"admission (fee|required|applies)|with the purchase of (your |a )?tickets?|timed[- ]entry tickets?|"
+    r"select (?:a |your )?[\w -]{0,25}tickets?|general admission tickets?|\bga tickets?)", re.I)
 _PWYW = re.compile(r"(suggested\s+donation|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
                    r"sliding scale|by donation)", re.I)
 
@@ -218,10 +227,13 @@ def ticket_amounts(text: str) -> list[float]:
         after = re.split(r"[.!?;](?=\s|$)", after)[0]
         if _NOT_TICKET_WORDS.search(before + " " + after) or re.match(r"\s*(m|mm|k|b)\b", after, re.I):
             continue
-        if not _TICKET_WORDS.search(before + " " + after):
+        if not (_TICKET_WORDS.search(before + " " + after) or before.rstrip().endswith("(")):
             continue
         try:
             out.append(float(m.group(1).replace(",", "")))
+            tail = _RANGE_TAIL.match(text, m.end())
+            if tail:
+                out.append(float(tail.group(1).replace(",", "")))
         except ValueError:
             pass
     return [v for v in out if v < 5000]
@@ -476,7 +488,21 @@ def _generic(t: str) -> bool:
     return len([w for w in _STOP.sub(" ", norm_title(t)).split() if len(w) > 2]) < 3
 
 
+_PLACE_WORDS = re.compile(
+    r"\b(downtown|lodo|rino|highlands?|lohi|uptown|capitol hill|cherry creek|wash park|baker|five points|"
+    r"aurora|lakewood|englewood|littleton|arvada|westminster|thornton|golden|wheat ridge|edgewater|"
+    r"commerce city|centennial|greenwood village|broomfield|morrison|northglenn|parker|lone tree|"
+    r"highlands ranch|castle rock|boulder|stapleton|central park|lowry|belmar|tennyson|south broadway)\b", re.I)
+
+
+def _places(e: Event) -> set:
+    return {m.lower() for m in _PLACE_WORDS.findall(f"{e.title} {e.venue}")}
+
+
 def is_duplicate(a: Event, b: Event) -> bool:
+    pa, pb = _places(a), _places(b)
+    if pa and pb and not (pa & pb):
+        return False   # same chain/series, different locations
     if a.source == b.source and a.source_id and b.source_id and a.source_id != b.source_id:
         # one source listing two distinct occurrences — unless it's a double-post of the identical listing
         return (a.title.strip().lower() == b.title.strip().lower() and a.start == b.start and not a.all_day

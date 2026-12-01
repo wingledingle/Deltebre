@@ -317,7 +317,8 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
         page = soup(html)
         for t in page(["script", "style", "nav", "footer", "header"]):
             t.decompose()
-        text = (adm.group(1) + ". " if adm else "") + page.get_text(" ", strip=True)[:6000]
+        main = page.select_one("main, article, [role=main], .tribe-events-single, .entry-content, #content") or page
+        text = (adm.group(1) + ". " if adm else "") + main.get_text(" ", strip=True)[:6000]
         if need_time:   # "Hours: 9 a.m. – 3 p.m." / "Time: 10:00 AM - 2:00 PM"
             tm = re.search(r"\b(?:hours?|time|when|showtimes?|starts?)\s*:\s*[^.\n$]{0,60}?"
                            r"(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?)(?:\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?))?",
