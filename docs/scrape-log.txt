@@ -1,43 +1,5 @@
 Scraping denver: 39 sources, 60 days -> ../data/events.db
-  [ok  ] hq                  25 events     0.9s  
-  [ok  ] oriental            18 events     1.1s  
-  [ok  ] msudenver           21 events     3.1s  
-  [ok  ] arapahoelibraries   283 events     3.3s  
-  [ok  ] redrocks            32 events     3.8s  
-  [ok  ] globehall           15 events     3.2s  
-  [ok  ] meetup              46 events     4.9s  
-  [ok  ] lostlake            15 events     2.9s  
-  [ok  ] improv              29 events     1.6s  
-  [ok  ] jeffcolibrary     1056 events     7.1s  
-  [ok  ] comedylounge         6 events     1.1s  
-  [ok  ] larimerlounge       52 events     4.8s  
-  [ok  ] buntport            11 events     1.9s  
-  [ok  ] cervantes           51 events     8.0s  
-  [ok  ] fourmile             5 events     0.6s  
-  [ok  ] botanicgardens       2 events     5.4s  
-  [ok  ] swallowhill          8 events    12.6s  
-  [ok  ] dcpa                 9 events    13.7s  
-  [ok  ] butterfly           33 events    13.1s  
-  [ok  ] denverzoo            2 events    13.9s  
-  [ok  ] larimersquare       15 events     5.1s  
-  [ok  ] wings                7 events    14.2s  
-  [ok  ] nuggets             15 events     1.8s  
-  [ok  ] avalanche           14 events     0.6s  
-  [ok  ] santafe             11 events     4.8s  
-  [ok  ] broncos              2 events     0.6s  
-  [ok  ] clyffordstill       20 events    20.1s  
-  [ok  ] stanley             44 events    10.2s  
-  [EMPTY] cityparkjazz         0 events     1.7s  
-  [EMPTY] rockies              0 events     3.8s  
-  [ok  ] mcgregor            32 events    10.3s  
-  [EMPTY] levitt               0 events     4.3s  
-  [ok  ] dairyblock          53 events    20.5s  
-  [ok  ] do303             2551 events    48.7s  
-  [ok  ] visitdenver         35 events    51.5s  
-  [ok  ] allevents          277 events    75.5s  
-  [ok  ] westword          1171 events    75.5s  
-  [ok  ] denverastro         10 events    62.0s  
-  [ok  ] eventbrite        4873 events   829.9s  
-
-{'raw': 10849, 'out_of_area': 1600, 'deduped': 8027, 'sources_live': 36, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 39, 'requests': 629, 'seconds': 831.6}
-exit=0
+  [ok  ] hq                  25 events     0.8s  
+  [ok  ] oriental            18 events     1.3s  
+  [ok  ] msudenver           21 events     2.1s  
+  [ok  ] arapahoelibraries   283 events     3.4s  
