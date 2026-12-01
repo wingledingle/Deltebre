@@ -5,3 +5,52 @@ Scraping denver: 39 sources, 60 days -> ../data/events.db
   [ok  ] meetup              46 events     3.4s  
   [ok  ] arapahoelibraries   283 events     4.1s  
   [ok  ] redrocks            32 events     5.5s  
+  [ok  ] jeffcolibrary     1056 events     9.5s  
+  [ok  ] improv              29 events     1.5s  
+  [ok  ] globehall           15 events    10.1s  
+  [ok  ] comedylounge         6 events     1.7s  
+  [ok  ] buntport            11 events     1.6s  
+  [ok  ] lostlake            15 events    15.2s  
+  [ok  ] larimerlounge       52 events    17.1s  
+  [ok  ] swallowhill          8 events    16.0s  
+  [ok  ] fourmile             5 events     1.6s  
+  [ok  ] botanicgardens       2 events     7.6s  
+  [ok  ] denverzoo            2 events    16.0s  
+  [ok  ] cervantes           51 events    36.6s  
+  [ok  ] larimersquare       15 events    10.8s  
+  [ok  ] dcpa                 9 events    34.3s  
+  [ok  ] wings                6 events    18.4s  
+  [ok  ] santafe             11 events     8.5s  
+  [ok  ] clyffordstill       20 events    30.6s  
+  [ok  ] nuggets             15 events     0.9s  
+  [ok  ] avalanche           14 events     0.5s  
+  [ok  ] broncos              2 events     0.4s  
+  [EMPTY] rockies              0 events     0.4s  
+  [ok  ] butterfly           33 events    37.7s  
+  [ok  ] mcgregor            32 events    11.9s  
+  [EMPTY] cityparkjazz         0 events     2.3s  
+  [ok  ] stanley             43 events    18.3s  
+  [EMPTY] levitt               0 events     6.5s  
+  [ok  ] dairyblock          53 events    20.6s  
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/Deltebre/scraper/denver_events/__main__.py", line 35, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/home/user/Deltebre/scraper/denver_events/__main__.py", line 27, in main
+    summary = run(a.city, a.db, a.days, only, a.workers)
+  File "/home/user/Deltebre/scraper/denver_events/pipeline.py", line 224, in run
+    r = f.result()
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+  File "/usr/local/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/home/user/Deltebre/scraper/denver_events/pipeline.py", line 209, in run_source
+    "duration": round(time.time() - t0, 2), "stats": ctx.stats}
+                      ~~~~~~~~~~~~^~~~
+TypeError: unsupported operand type(s) for -: 'float' and 'datetime.time'
+exit=1

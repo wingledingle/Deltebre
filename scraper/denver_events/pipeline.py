@@ -143,7 +143,12 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 ctx.stats["online"] = ctx.stats.get("online", 0) + 1
                 continue
             ev.venue = re.sub(r"^hosted by\s+", "", ev.venue or "", flags=re.I).strip()
-            if re.match(r"^\d+\s+\S+.*\b(st|street|ave|avenue|blvd|rd|road|dr|drive|pkwy|way|pl|ct|ln)\b", ev.venue, re.I):
+            if re.match(r"^\d{2,6}\s+(?:[NSEW]\.?\s+|north |south |east |west )?[\w.']+", ev.venue, re.I) and (
+                    re.search(r"\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|pkwy|parkway|way|pl|place|ct|"
+                              r"court|ln|lane|cir|circle|hwy|highway|broadway|colfax|suite|ste|unit|#)\b", ev.venue, re.I)
+                    or re.match(r"^\d+\s+[NSEW]\.?\s", ev.venue)) \
+                    and not re.search(r"\b(brewing|brewery|club|bar|center|centre|theat(er|re)|lounge|grill|cafe|"
+                                      r"church|hall|studio|gallery|tavern|kitchen|market|hotel|arena|stadium)\b", ev.venue, re.I):
                 ev.address, ev.venue = ev.address or ev.venue, ""    # a street address isn't a venue name
             if not ev.venue and not (src.config.get("no_default_venue_if") and
                                      re.search(src.config["no_default_venue_if"], ev.title, re.I)):
@@ -178,14 +183,16 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                                r"(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?|midnight)", ev.description or "", re.I)
                 if rg:
                     from .normalize import parse_time as _pt2
-                    t0 = _pt2(rg.group(1).replace(" ", ""))
-                    if t0 and (t0.hour, t0.minute) == (ev.start.hour, ev.start.minute):
+                    rt0 = _pt2(rg.group(1).replace(" ", ""))
+                    if rt0 and (rt0.hour, rt0.minute) == (ev.start.hour, ev.start.minute):
                         if rg.group(2).lower() == "midnight":
                             ev.end = ev.start.replace(hour=23, minute=59)
                         else:
-                            t1 = _pt2(rg.group(2).replace(" ", ""))
-                            if t1 and (t1.hour, t1.minute) > (t0.hour, t0.minute):
-                                ev.end = ev.start.replace(hour=t1.hour, minute=t1.minute)
+                            rt1 = _pt2(rg.group(2).replace(" ", ""))
+                            if rt1 and (rt1.hour, rt1.minute) > (rt0.hour, rt0.minute):
+                                ev.end = ev.start.replace(hour=rt1.hour, minute=rt1.minute)
+            if ev.end and ev.end <= ev.start:
+                ev.end = None                  # e.g. a date-only end ("…T00:00") on the start day
             # "00:00" with no real end time is a placeholder for "time not given"
             if not ev.all_day and (ev.start.hour, ev.start.minute) == (0, 0) and \
                     (ev.end is None or (ev.end.hour, ev.end.minute) in ((0, 0), (23, 59))):

@@ -477,3 +477,21 @@ def test_recurring_daily_occurrence_is_not_ongoing():
 def test_donation_drives_are_not_events():
     from denver_events.pipeline import JUNK
     assert JUNK.search("Colorado Gives Day") and JUNK.search("Giving Tuesday Donation Drive")
+
+
+def test_run_source_end_to_end_with_described_range():
+    """Exercises pipeline.run_source's whole per-event path (it crashed once on a shadowed variable)."""
+    from denver_events import pipeline
+    from denver_events.models import Source as S
+
+    def fake_adapter(ctx, src):
+        yield ev(source="fake", source_id="1", title="Miracle Pop-up Bar", venue="Union Station",
+                 description="Daily, 7 PM–Midnight. Doors at 7pm | Music At 8pm")
+    pipeline.ADAPTERS["fake"] = fake_adapter
+    try:
+        src = S("fake", "Fake", "https://example.org", "fake", "test")
+        start = datetime(2026, 12, 1, tzinfo=TZ)
+        r = pipeline.run_source(src, http=None, start=start, end=start + timedelta(days=30))
+    finally:
+        pipeline.ADAPTERS.pop("fake", None)
+    assert not r["error"] and len(r["events"]) == 1 and isinstance(r["duration"], float)
