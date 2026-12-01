@@ -325,3 +325,10 @@ def test_ongoing_does_not_swallow_a_distinct_special_night():
              start=datetime(2026, 11, 20, tzinfo=TZ), end=datetime(2027, 1, 3, tzinfo=TZ))
     special = ev(source="allevents", title="Blossoms of Light Sensory-Friendly Night", venue="Denver Botanic Gardens")
     assert len(absorb_into_ongoing([run, special], {})) == 2
+
+
+def test_jsonld_end_times_typo_dropped_but_runs_kept():
+    typo = {"@type": "Event", "name": "Show", "startDate": "2026-12-31T21:00:00-07:00", "endDate": "2027-01-01T13:00:00-07:00"}
+    run = {"@type": "Event", "name": "Blossoms", "startDate": "2026-11-20T16:30:00-07:00", "endDate": "2027-01-10T21:00:00-07:00"}
+    assert event_from_jsonld(typo, SRC).end is None
+    assert event_from_jsonld(run, SRC).end is not None

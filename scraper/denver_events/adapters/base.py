@@ -130,8 +130,9 @@ def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
     if venue.lower() in ("online", "virtual", "online event"):
         return None
     pmin, pmax, turl, ptext, is_free = _offers(o)
-    if end and (end <= start or end - start > timedelta(hours=14)) and not is_date_only(o.get("endDate")):
-        end = None   # e.g. a show "ending" at 1 pm the next day: a source typo, not 17 hours of music
+    if end and (end <= start or timedelta(hours=14) < end - start < timedelta(hours=48)) \
+            and not is_date_only(o.get("endDate")):
+        end = None   # a show "ending" at 1 pm the next day is a source typo; multi-day runs (>= 2 days) are kept
     ev = Event(
         source=src.key, title=title, start=start, end=end,
         all_day=is_date_only(sd), url=o.get("url") or (o.get("@id") if str(o.get("@id", "")).startswith("http") else "") or "",

@@ -164,10 +164,11 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
     # within-source dedupe (same id)
     uniq = {ev.id: ev for ev in events}
     # a link shared by several events is a schedule/home page, not the event's own page
-    from collections import Counter
-    url_counts = Counter(ev.url for ev in uniq.values())
+    titles_per_url: dict[str, set] = {}
     for ev in uniq.values():
-        ev.generic_url = url_counts[ev.url] > 2 or ev.url.rstrip("/") == src.homepage.rstrip("/")
+        titles_per_url.setdefault(ev.url, set()).add(ev.title.lower())
+    for ev in uniq.values():   # recurring dates of one event share a link legitimately; different events don't
+        ev.generic_url = len(titles_per_url[ev.url]) > 2 or ev.url.rstrip("/") == src.homepage.rstrip("/")
     return {"source": src, "events": list(uniq.values()), "error": error, "warnings": ctx.log[-8:],
             "duration": round(time.time() - t0, 2), "stats": ctx.stats}
 
