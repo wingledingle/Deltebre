@@ -402,3 +402,8 @@ def test_do303_redirect_loop_suffix_stripped():
     import re
     assert re.sub(r"(-tickets)-[A-Za-z0-9]{5,10}/?$", r"\1", "/events/2026/12/9/josh-blue-tickets-kexWM6K") == \
         "/events/2026/12/9/josh-blue-tickets"
+
+
+def test_exchange_fee_in_next_sentence_does_not_replace_ticket_price():
+    from denver_events.normalize import price_evidence
+    assert price_evidence("Plan-Ahead Pricing: $19–$45. Date exchanges are possible with a $5 fee.") == ("paid", (19.0, 45.0))

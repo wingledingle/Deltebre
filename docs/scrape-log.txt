@@ -6,3 +6,38 @@ Scraping denver: 39 sources, 60 days -> ../data/events.db
   [ok  ] meetup              46 events     3.9s  
   [ok  ] globehall           15 events     3.4s  
   [ok  ] redrocks            32 events     5.0s  
+  [ok  ] lostlake            15 events     2.8s  
+  [ok  ] improv              29 events     1.6s  
+  [ok  ] larimerlounge       52 events     5.4s  
+  [ok  ] comedylounge         6 events     1.2s  
+  [ok  ] jeffcolibrary     1056 events     8.2s  
+  [ok  ] cervantes           51 events     7.3s  
+  [ok  ] buntport            11 events     2.8s  
+  [ok  ] fourmile             5 events     1.7s  
+  [ok  ] botanicgardens       2 events     7.7s  
+  [ok  ] swallowhill          8 events    13.0s  
+  [ok  ] dcpa                 9 events    13.5s  
+  [ok  ] butterfly           33 events    11.6s  
+  [ok  ] larimersquare       15 events     2.1s  
+  [ok  ] denverzoo            2 events    12.6s  
+  [ok  ] stanley             44 events     2.4s  
+  [ok  ] allevents          273 events    20.6s  
+  [ok  ] avalanche           14 events     0.5s  
+  [ok  ] santafe             11 events     1.8s  
+  [ok  ] nuggets             15 events     1.4s  
+  [ok  ] broncos              2 events     0.7s  
+  [EMPTY] rockies              0 events     0.5s  
+  [EMPTY] cityparkjazz         0 events     0.8s  
+  [ok  ] clyffordstill       20 events    14.4s  
+  [EMPTY] levitt               0 events     1.3s  
+  [ok  ] do303             2789 events    29.3s  
+  [ok  ] mcgregor            32 events    13.7s  
+  [ok  ] westword          1171 events    38.3s  
+  [ok  ] visitdenver         35 events    38.7s  
+  [ok  ] dairyblock          53 events    20.5s  
+  [ok  ] denverastro         10 events    61.8s  
+  [ok  ] wings                7 events   100.3s  
+  [ok  ] eventbrite        4072 events   796.3s  
+
+{'raw': 10282, 'out_of_area': 1636, 'deduped': 7342, 'sources_live': 36, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 39, 'requests': 648, 'seconds': 797.6}
+exit=0

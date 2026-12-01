@@ -34,7 +34,7 @@ DENVER: list[Source] = [
           {"path": "/events/annual-events/"},
       ]}),
     S("allevents", "AllEvents", "https://allevents.in/denver", "jsonld_pages", "schema.org JSON-LD", "aggregator",
-      config={"detail_times": True, "utc_stamp_is_local": True, "pages": [{"path": "https://allevents.in/denver/all"}] +
+      config={"detail_times": True, "utc_stamp_is_local": True, "detail_prices": True, "pages": [{"path": "https://allevents.in/denver/all"}] +
               [{"path": f"https://allevents.in/denver/all?page={p}"} for p in range(2, 9)] +
               [{"path": "https://allevents.in/denver/free", "free": True}] +
               [{"path": f"https://allevents.in/denver/{c}"} for c in
@@ -112,16 +112,17 @@ DENVER: list[Source] = [
 
     # ------------------------------------------------------------------ districts & markets
     S("larimersquare", "Larimer Square", "https://www.larimersquare.com", "squarespace", "Squarespace HTML",
-      config={"paths": ["/events"]}, default_venue="Larimer Square", default_address="1430 Larimer St, Denver, CO 80202"),
+      config={"paths": ["/events"], "detail_prices": True}, default_venue="Larimer Square", default_address="1430 Larimer St, Denver, CO 80202"),
     S("stanley", "Stanley Marketplace", "https://www.stanleymarketplace.com", "squarespace", "Squarespace HTML",
-      config={"paths": ["/all-events"]}, default_venue="Stanley Marketplace",
+      config={"paths": ["/all-events"], "detail_prices": True}, default_venue="Stanley Marketplace",
       default_address="2501 Dallas St, Aurora, CO 80010"),
     S("mcgregor", "McGregor Square", "https://www.mcgregorsquare.com", "tribe", "The Events Calendar REST API",
       "district", default_venue="McGregor Square", default_address="1901 Wazee St, Denver, CO 80202"),
     S("dairyblock", "Dairy Block", "https://www.dairyblock.com", "tribe", "The Events Calendar REST API", "district",
       default_venue="Dairy Block", default_address="1800 Wazee St, Denver, CO 80202"),
     S("santafe", "Art District on Santa Fe", "https://denversartdistrict.org", "squarespace", "Squarespace HTML",
-      config={"paths": ["/events"]}, default_categories=["Arts & Exhibits"], default_venue="Art District on Santa Fe",
+      config={"paths": ["/events"], "detail_prices": True}, default_categories=["Arts & Exhibits"],
+      default_venue="Art District on Santa Fe",
       default_address="Santa Fe Dr, Denver, CO 80204"),
     # ------------------------------------------------------------------ pro & college sports (home games only)
     S("nuggets", "Denver Nuggets", "https://www.nba.com/nuggets/schedule", "jsonld", "schema.org JSON-LD (NBA.com)",

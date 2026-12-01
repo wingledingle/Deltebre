@@ -204,8 +204,8 @@ def swallowhill(ctx: Ctx, src: Source) -> Iterator[Event]:
         about = ""
         try:
             page = soup(ctx.http.get(a["href"], ttl=20 * 3600)).get_text(" ", strip=True)
-            m = re.search(r"\b(?:Music|Show|Concert|Performance|Starts?|Showtimes?)\s*:?\s*(?:[A-Za-z]+,?\s+){0,3}?"
-                          r"(\d{1,2}(?::\d{2})?\s*[AP]M)", page, re.I)
+            m = re.search(r"\bShowtimes?\b.{0,40}?(\d{1,2}:\d{2}\s*[AP]M)", page, re.I) or \
+                re.search(r"\b(?:Music|Show|Concert|Performance|Starts?)\s*:\s*(\d{1,2}(?::\d{2})?\s*[AP]M)", page, re.I)
             show_t = parse_time(m.group(1)) if m else None
             i = page.lower().find("about")
             about = page[i: i + 1200] if i >= 0 else page[:1200]
@@ -228,11 +228,13 @@ def clyffordstill(ctx: Ctx, src: Source) -> Iterator[Event]:
         d = parse_month_day(dtxt)
         if not (a and d):
             continue
-        mm = re.search(r"(\d{1,2}:\d{2}\s*[AP]M)\s*[–-]\s*\w{3},?\s+(\w{3}\s+\d{1,2})(?:,\s*(\d{4}))?\s+(\d{1,2}:\d{2}\s*[AP]M)",
+        mm = re.search(r"(\d{1,2}:\d{2})\s*([AP]M)?\s*[–-]\s*\w{3},?\s+(\w{3}\s+\d{1,2}),?\s*(\d{4})?\s+(\d{1,2}:\d{2}\s*[AP]M)",
                        dtxt, re.I)
-        if mm:   # spans several days
-            d2 = parse_month_day(f"{mm.group(2)}, {mm.group(3) or d.year}")
-            st0, en0 = parse_time(mm.group(1)), parse_time(mm.group(4))
+        if mm:   # spans several days: "10:00 - Sun, Dec 13, 2026 05:00 PM"
+            d2 = parse_month_day(f"{mm.group(3)}, {mm.group(4) or d.year}")
+            hh = int(mm.group(1).split(":")[0])
+            ap = mm.group(2) or ("AM" if 7 <= hh <= 11 else "PM")   # museum hours: 10:00 means morning
+            st0, en0 = parse_time(f"{mm.group(1)} {ap}"), parse_time(mm.group(5))
             start = combine(d, st0)
             yield Event(source=src.key, title=clean_title(_txt(a)), start=start,
                         end=combine(d2, en0) if d2 else None, url=a["href"], image=_img(b.select_one("img")),

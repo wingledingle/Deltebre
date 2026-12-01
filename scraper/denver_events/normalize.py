@@ -189,7 +189,8 @@ _TICKET_WORDS = re.compile(
 _NOT_TICKET_WORDS = re.compile(
     r"(million|billion|thousand|\bk\b|raise[ds]?|goal|donat\w*|fund\w*|match\w*|grant|mimosas?|drinks?|beers?|"
     r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"
-    r"save|savings|value|worth|gift cards?|merch\w*|parking|deposit|prize|jackpot|win\b|bar tab|credit)", re.I)
+    r"save|savings|value|worth|gift cards?|merch\w*|parking|deposit|prize|jackpot|win\b|bar tab|credit|"
+    r"exchange|refund|cancell?ation|change fee|service fee|processing|transfer|late fee|rescheduling|upgrade)", re.I)
 _FREE_CUES = re.compile(
     r"(free and open to (the )?(public|all|everyone)|free to attend|free admission|admission is free|"
     r"entry is free|free entry|free event|this event is free|free of charge|no cost|no charge|no cover|"
@@ -211,7 +212,10 @@ def ticket_amounts(text: str) -> list[float]:
     for m in _PRICE_RE.finditer(text or ""):
         before = text[max(0, m.start() - 45): m.start()]
         after = text[m.end(): m.end() + 35]
-        if _NOT_TICKET_WORDS.search(before[-25:] + " " + after) or re.match(r"\s*(m|mm|k|b)\b", after, re.I):
+        # context stays within the amount's own sentence ("$45. Date exchanges cost $5" are two statements)
+        before = re.split(r"[.!?;]\s", before)[-1]
+        after = re.split(r"[.!?;](?=\s|$)", after)[0]
+        if _NOT_TICKET_WORDS.search(before + " " + after) or re.match(r"\s*(m|mm|k|b)\b", after, re.I):
             continue
         if not _TICKET_WORDS.search(before + " " + after):
             continue

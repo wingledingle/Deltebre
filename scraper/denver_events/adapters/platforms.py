@@ -97,6 +97,14 @@ def _f(x):
 # --------------------------------------------------------------------------- Squarespace event pages (HTML)
 
 def squarespace(ctx: Ctx, src: Source) -> Iterator[Event]:
+    evs = list(_squarespace_inner(ctx, src))
+    if src.config.get("detail_prices"):
+        from .aggregators import _detail_price_pass
+        _detail_price_pass(ctx, src, [e for e in evs if within(ctx, e)])
+    yield from evs
+
+
+def _squarespace_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
     """Squarespace event collections. Their robots.txt disallows ?format=json, so read the normal HTML page."""
     base = src.homepage.rstrip("/")
     for path in src.config["paths"]:

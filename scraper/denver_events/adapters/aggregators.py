@@ -281,7 +281,7 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
 
     def one(ev):
         need_price = ev.price_min is None and ev.is_free is None
-        need_time = ev.all_day and not (ev.end and ev.end - ev.start > timedelta(days=1))
+        need_time = ev.all_day
         if not ev.url or not (need_price or need_time):
             return
         try:
@@ -302,10 +302,11 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
                 from ..normalize import parse_time as _pt
                 t0, t1 = _pt(tm.group(1).replace(" ", "")), _pt((tm.group(2) or "").replace(" ", ""))
                 if t0:
+                    last_day = ev.end.date() if ev.end and ev.end.date() > ev.start.date() else ev.start.date()
                     ev.start = combine(ev.start.date(), t0)
                     ev.all_day = False
-                    if t1 and combine(ev.start.date(), t1) > ev.start:
-                        ev.end = combine(ev.start.date(), t1)
+                    if t1 and combine(last_day, t1) > ev.start:
+                        ev.end = combine(last_day, t1)   # daily hours; the run's last day ends at closing
         if not need_price:
             return
         if adm:
