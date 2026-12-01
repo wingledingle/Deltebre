@@ -108,7 +108,8 @@ DENVER: list[Source] = [
     S("denverastro", "Denver Astronomical Society", "https://denverastro.org/events/", "jsonld", "schema.org JSON-LD",
       config={"urls": ["https://denverastro.org/events/"],
               "exclude": r"^(new|full|first quarter|last quarter|third quarter) moon$",
-              "no_default_venue_if": r"dark (sky|site)"},
+              "no_default_venue_if": r"dark (sky|site)|banquet|gala|dinner|party",
+              "ld_zero_is_unknown": True},
       default_free=True, default_categories=["Learning & Talks"], default_venue="Chamberlin Observatory",
       default_address="2930 E Warren Ave, Denver, CO 80210"),
 

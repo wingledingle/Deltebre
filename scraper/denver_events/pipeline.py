@@ -161,12 +161,12 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             if re.fullmatch(r"\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*", ev.address or ""):
                 ev.address = ""           # raw coordinates are not an address
             from .normalize import canonical_venue as _cv
-            _src_tokens = {w for w in re.findall(r"[a-z]{4,}", f"{src.name} {src.default_venue}".lower())}
+            _generic_words = {"denver", "colorado", "center", "centre", "campus", "theatre", "theater", "music", "hall"}
+            _src_tokens = {w for w in re.findall(r"[a-z]{4,}", f"{src.name} {src.default_venue}".lower())} - _generic_words
             own_venue = not ev.venue or ev.venue == src.default_venue \
                 or bool(_src_tokens & set(re.findall(r"[a-z]{4,}", _cv(ev.venue)))) \
                 or (ev.venue.lower() in src.name.lower())
-            ev.address = clean_address(ev.address or (src.default_address if ev.venue and (own_venue or src.kind != "venue")
-                                                      else ""))
+            ev.address = clean_address(ev.address or (src.default_address if ev.venue and own_venue else ""))
             # "Doors: 7PM Show: 8PM" in the description while we show 7 pm: use the show time
             ds = re.search(r"doors?\s*(?:open)?\s*(?:at|@)?\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?).{0,40}?"
                            r"(?:show|music|performance|concert)\s*(?:starts?|begins?)?\s*(?:at|@)?\s*:?\s*"

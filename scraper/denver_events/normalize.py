@@ -197,7 +197,8 @@ _NOT_TICKET_WORDS = re.compile(
     r"(million|billion|thousand|\bk\b|raise[ds]?|goal|donat\w*|fund\w*|match\w*|grant|mimosas?|drinks?|beers?|"
     r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"
     r"save|savings|value|worth|gift cards?|merch\w*|parking|deposit|prize|jackpot|win\b|bar tab|credit|"
-    r"exchange|refund|cancell?ation|change fee|service fee|processing|transfer|late fee|rescheduling|upgrade)", re.I)
+    r"exchange|refund|cancell?ation|change fee|service fee|processing|transfer|late fee|rescheduling|upgrade|"
+    r"surcharge|under 21|under-21|minors?|age fee)", re.I)
 _FREE_CUES = re.compile(
     r"(free and open to (the )?(public|all|everyone)|free to attend|free admission|admission is free|"
     r"entry is free|free entry|free event|this event is free|free of charge|no cost|no charge|no cover|"
@@ -294,8 +295,10 @@ def classify_price(ev: Event, src: Source) -> None:
                         ev.price_text = ev.price_text or "Prices vary"
                     elif re.search(r"included with .{0,15}admission|with (paid |general )?admission", ev.description, re.I):
                         ev.price_text = ev.price_text or "Included with admission"
-        elif src.default_free is not None:
-            ev.is_free = src.default_free
+        elif src.default_free is not None and not (
+                src.default_free and re.search(r"\b(banquet|gala|fundraiser|benefit dinner|luncheon|dinner party)\b",
+                                               ev.title, re.I)):
+            ev.is_free = src.default_free     # (a banquet is never "probably free")
             ev.price_inferred = True
     if ev.is_free is None and any(str(c).strip().lower() in ("free event", "free events", "free") for c in ev.categories + ev.tags):
         ev.is_free = True    # the source files it under a "Free" category
@@ -313,8 +316,9 @@ def classify_price(ev: Event, src: Source) -> None:
         if ev.is_free:
             ev.price_text = "Free"
         elif ev.price_min is not None:
-            ev.price_text = (f"${ev.price_min:,.0f}" if ev.price_max in (None, ev.price_min)
-                             else f"${ev.price_min:,.0f}–${ev.price_max:,.0f}")
+            r = lambda v: f"${int(v + 0.5):,}"  # noqa: E731 - half-up, same as JavaScript Math.round
+            ev.price_text = (r(ev.price_min) if ev.price_max in (None, ev.price_min)
+                             else f"{r(ev.price_min)}–{r(ev.price_max)}")
 
 # --------------------------------------------------------------------------- categories
 

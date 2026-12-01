@@ -29,11 +29,23 @@ def page_prices(text: str) -> tuple[float, float] | None:
 
 
 def _detail_prices(ctx: Ctx, url: str) -> tuple[float, float] | None:
+    """(lo, hi) for a priced page, (0, 0) when the page says the event is free, None when it doesn't say."""
+    from ..normalize import price_evidence
     try:
-        return page_prices(soup(ctx.http.get(url, ttl=20 * 3600)).get_text(" ", strip=True))
+        page = soup(ctx.http.get(url, ttl=20 * 3600))
     except Exception as e:  # noqa: BLE001 - the listing is still useful without a price
         ctx.warn(f"detail {url}: {e}")
         return None
+    for t in page(["script", "style", "nav", "footer", "header"]):
+        t.decompose()
+    main = page.select_one("main, article, [role=main], .entry-content, #content") or page
+    text = main.get_text(" ", strip=True)[:8000]
+    evd = price_evidence(text)
+    if evd and evd[0] in ("free", "pwyw"):
+        return (0.0, 0.0)
+    if evd and evd[0] == "paid" and evd[1]:
+        return evd[1]
+    return page_prices(text)
 
 
 def _txt(el) -> str:

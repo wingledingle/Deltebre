@@ -39,9 +39,13 @@ export function fmtEventTime(e: EventItem) {
   if (e.all_day) return "Time not listed";
   if (e.tags?.includes("doors")) return `Doors ${fmtTime(e.start)}`;   // the source only gives the doors time
   const s = fmtTime(e.start);
-  if (e.end && e.end.slice(0, 10) === e.start.slice(0, 10) && !e.ongoing) {
-    const end = fmtTime(e.end);
-    if (end !== s) return `${s} – ${end}`;
+  if (e.end && !e.ongoing) {
+    // same day, or a late show ending after midnight (within 12 hours): "8 pm – 12:30 am"
+    const hours = (new Date(e.end).getTime() - new Date(e.start).getTime()) / 3600e3;
+    if (e.end.slice(0, 10) === e.start.slice(0, 10) || (hours > 0 && hours <= 12)) {
+      const end = fmtTime(e.end);
+      if (end !== s) return `${s} – ${end}`;
+    }
   }
   return s;
 }

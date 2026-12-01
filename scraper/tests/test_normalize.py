@@ -495,3 +495,22 @@ def test_run_source_end_to_end_with_described_range():
     finally:
         pipeline.ADAPTERS.pop("fake", None)
     assert not r["error"] and len(r["events"]) == 1 and isinstance(r["duration"], float)
+
+
+
+# ---- accuracy audit 6 (seed 2468) regressions
+def test_round8_under21_surcharge_is_not_a_ticket_price():
+    from denver_events.normalize import price_evidence
+    assert price_evidence("ALL PATRONS UNDER 21 WILL PAY A $5 SURCHARGE AT THE DOOR") is None
+
+
+def test_round8_banquet_never_defaults_to_free():
+    e = ev(title="DAS Holiday Banquet")
+    classify_price(e, Source("d", "D", "", "x", "x", default_free=True))
+    assert e.price_type == "unknown"
+
+
+def test_round8_price_text_rounds_half_up_like_the_ui():
+    e = ev(price_min=14.5, price_max=14.5)
+    classify_price(e, SRC)
+    assert e.price_text == "$15"

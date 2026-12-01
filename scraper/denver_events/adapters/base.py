@@ -130,6 +130,8 @@ def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
     if venue.lower() in ("online", "virtual", "online event"):
         return None
     pmin, pmax, turl, ptext, is_free = _offers(o)
+    if src.config.get("ld_zero_is_unknown") and pmax == 0:
+        pmin = pmax = None            # this site fills price "0" when it hasn't set one
     if end and end <= start:
         end = None   # includes a date-only end on the start date (midnight, before a 7:30 pm show)
     elif end and timedelta(hours=14) < end - start < timedelta(hours=48) and not is_date_only(o.get("endDate")):
