@@ -12,7 +12,7 @@
   {
     "name": "Plain Tab eventually reaches an event card",
     "ok": true,
-    "detail": "after 49 presses"
+    "detail": "after 53 presses"
   },
   {
     "name": "Skip link is the first Tab stop and reaches a card quickly",
@@ -47,7 +47,7 @@
   {
     "name": "Busy-day API responds under 300 ms",
     "ok": true,
-    "detail": "49 ms"
+    "detail": "61 ms"
   },
   {
     "name": "Viewer in Asia/Tokyo sees Denver date and wall-clock time",
@@ -68,6 +68,61 @@
     "name": "No horizontal overflow on phone",
     "ok": true,
     "detail": ""
+  },
+  {
+    "name": "Accessibility (axe): day view, light",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "name": "Accessibility (axe): event detail panel",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "name": "Accessibility (axe): sources page",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "name": "Accessibility (axe): day view, dark",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "name": "Map view renders clustered pins",
+    "ok": true,
+    "detail": "27 pins/clusters"
+  },
+  {
+    "name": "Clicking a map pin opens the event panel",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Accessibility (axe): map view",
+    "ok": true,
+    "detail": "[]"
+  },
+  {
+    "name": "Near me sorts by distance",
+    "ok": true,
+    "detail": "[0,0,0.1,0.2,0.2,0.2,0.2,0.2]"
+  },
+  {
+    "name": "Subscribe feed for a filtered view returns events",
+    "ok": true,
+    "detail": "[200,921]"
+  },
+  {
+    "name": "PWA manifest with 192 and 512 icons",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Path traversal returns the app shell, not files",
+    "ok": true,
+    "detail": "\"<!doctype html>\""
   },
   {
     "name": "No console/page errors",

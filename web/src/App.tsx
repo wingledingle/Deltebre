@@ -183,11 +183,11 @@ export default function App() {
           <button onClick={() => setState({ view: "events" })} className="flex shrink-0 items-center gap-2" aria-label="Mile High Happenings home">
             <img src="/favicon.svg" alt="" className="h-9 w-9" />
             <span className="hidden font-display text-lg font-extrabold leading-none tracking-tight sm:block">
-              Mile High<br /><span className="text-brand-500">Happenings</span>
+              Mile High<br /><span className="text-brand-700 dark:text-brand-400">Happenings</span>
             </span>
           </button>
           <div className="relative mx-auto w-full max-w-xl">
-            <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+            <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-500 dark:text-stone-400" />
             <input
               ref={searchRef}
               value={search}
@@ -197,11 +197,11 @@ export default function App() {
               className="w-full rounded-full border border-stone-200 bg-stone-100/70 py-2.5 pl-10 pr-10 text-[15px] outline-none transition placeholder:text-stone-400 focus:border-brand-400 focus:bg-white focus:ring-4 focus:ring-brand-500/10 dark:border-ink-700 dark:bg-ink-900 dark:focus:bg-ink-900"
             />
             {search ? (
-              <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-stone-400 hover:bg-stone-200 dark:hover:bg-ink-800">
+              <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-stone-500 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-ink-800">
                 <X size={15} />
               </button>
             ) : (
-              <kbd className="absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded border border-stone-300 px-1.5 text-[11px] text-stone-400 dark:border-ink-700 sm:block">/</kbd>
+              <kbd className="absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded border border-stone-300 px-1.5 text-[11px] text-stone-500 dark:text-stone-400 dark:border-ink-700 sm:block">/</kbd>
             )}
           </div>
           <nav className="flex shrink-0 items-center gap-1">
@@ -235,7 +235,7 @@ export default function App() {
       {state.view === "saved" && (
         <main className="mx-auto max-w-7xl px-4 pb-24 pt-8">
           <h1 className="font-display text-3xl font-extrabold tracking-tight">Saved events</h1>
-          <p className="mt-1 text-stone-500">Saved on this device. {upcomingSaved.length} upcoming.</p>
+          <p className="mt-1 text-stone-500 dark:text-stone-400">Saved on this device. {upcomingSaved.length} upcoming.</p>
           {upcomingSaved.length > 0 && <CalendarActions ids={upcomingSaved.map((e) => e.id)} />}
           {upcomingSaved.length === 0 ? (
             <Empty title="Nothing saved yet" body="Tap the heart on any event to keep it here." action={() => setState({ view: "events" })} actionLabel="Browse events" />
@@ -251,7 +251,7 @@ export default function App() {
         <main className="mx-auto max-w-7xl px-4 pb-24">
           {/* -------------------------------------------------------------- hero */}
           <section className="pb-4 pt-6 sm:pt-8">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-600 dark:text-brand-400">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-400">
               <Sparkles size={15} /> Denver, CO · {facets ? `${facets.sources_live} live sources` : "Dozens of sources"}, refreshed daily · times in Mountain Time
             </p>
             <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-5xl">
@@ -261,7 +261,7 @@ export default function App() {
               {events.loading && !events.data ? "Finding everything happening…" : (
                 <>
                   <b className="text-stone-900 dark:text-white">{datedTotal.toLocaleString()}</b> events
-                  {query.price === "all" && <> · <b className="text-emerald-600 dark:text-emerald-400">{freeCount.toLocaleString()} free</b></>}
+                  {query.price === "all" && <> · <b className="text-emerald-700 dark:text-emerald-400">{freeCount.toLocaleString()} free</b></>}
                   {(events.data?.ongoing_total ?? 0) > 0 && <> · {events.data!.ongoing_total} ongoing</>}
                 </>
               )}
@@ -275,7 +275,7 @@ export default function App() {
             </div>
           )}
           {searching && (
-            <p className="mb-3 text-sm text-stone-500">Searching the next 60 days. Pick a single day to narrow it down.</p>
+            <p className="mb-3 text-sm text-stone-500 dark:text-stone-400">Searching the next 60 days. Pick a single day to narrow it down.</p>
           )}
           <div className="space-y-4">
             <DateStrip today={TODAY} from={query.from} to={query.to} counts={counts} maxDay={facets?.range.max}
@@ -303,7 +303,7 @@ export default function App() {
             </div>
           </div>
           {query.sort === "near" && (geoError || !here) && (
-            <p className="mt-3 text-sm text-stone-500" role="status">{geoError || "Finding your location…"}</p>
+            <p className="mt-3 text-sm text-stone-500 dark:text-stone-400" role="status">{geoError || "Finding your location…"}</p>
           )}
 
           {events.error && (
@@ -322,7 +322,7 @@ export default function App() {
           {state.layout !== "map" && ongoing.length > 0 && (
             <section className="mt-8">
               <h2 className="mb-3 flex items-baseline gap-2 font-display text-xl font-bold">
-                Ongoing & multi-day <span className="text-sm font-medium text-stone-400">{ongoing.length}</span>
+                Ongoing & multi-day <span className="text-sm font-medium text-stone-500 dark:text-stone-400">{ongoing.length}</span>
               </h2>
               <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
                 {(showAllOngoing ? ongoing : ongoing.slice(0, 10)).map((e) => <EventRow key={e.id} e={e} onOpen={open} sourceName={sourceName} />)}
@@ -354,13 +354,13 @@ export default function App() {
               <section key={g.day} className="mt-8">
                 {multiDay && (
                   <h2 className="sticky top-[65px] z-20 -mx-4 mb-1 bg-stone-50/90 px-4 py-2 font-display text-2xl font-bold backdrop-blur dark:bg-ink-950/90">
-                    {relDayLabel(g.day, TODAY)} <span className="text-stone-400">· {fmtLongDay(g.day).replace(/^\w+, /, "")}</span>
+                    {relDayLabel(g.day, TODAY)} <span className="text-stone-500 dark:text-stone-400">· {fmtLongDay(g.day).replace(/^\w+, /, "")}</span>
                   </h2>
                 )}
                 {g.buckets.map((b) => (
                   <div key={b.name} className="mt-4">
                     {b.name && (
-                      <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-400">
+                      <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                         {b.name} <span className="h-px flex-1 bg-stone-200 dark:bg-ink-800" /> {b.items.length}
                       </h3>
                     )}
@@ -374,7 +374,7 @@ export default function App() {
               </section>
             ))}
             {events.data?.truncated && dated.length <= shown && (
-              <p className="mt-8 text-center text-sm text-stone-500">
+              <p className="mt-8 text-center text-sm text-stone-500 dark:text-stone-400">
                 That's a lot of events — narrow the date range or add a filter to see the rest.
               </p>
             )}
@@ -383,14 +383,14 @@ export default function App() {
                 <button className="btn-ghost px-6" onClick={() => setShown((s) => s + PAGE * 2)}>
                   Show more events
                 </button>
-                <span className="text-xs text-stone-500">Showing {shown.toLocaleString()} of {datedTotal.toLocaleString()}</span>
+                <span className="text-xs text-stone-500 dark:text-stone-400">Showing {shown.toLocaleString()} of {datedTotal.toLocaleString()}</span>
               </div>
             )}
           </div>
         </main>
       )}
 
-      <footer className="border-t border-stone-200 py-8 text-center text-xs text-stone-500 dark:border-ink-800">
+      <footer className="border-t border-stone-200 py-8 text-center text-xs text-stone-500 dark:text-stone-400 dark:border-ink-800">
         Mile High Happenings gathers public listings from Denver venues and calendars. Always confirm details with the organizer.
         {" "}<button className="underline" onClick={() => setState({ view: "sources" })}>See all sources</button>
       </footer>
@@ -403,9 +403,9 @@ export default function App() {
 function Empty({ title, body, action, actionLabel }: { title: string; body: string; action: () => void; actionLabel: string }) {
   return (
     <div className="mt-12 flex flex-col items-center rounded-3xl border border-dashed border-stone-300 px-6 py-16 text-center dark:border-ink-700">
-      <div className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/10"><CalendarHeart /></div>
+      <div className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-700 dark:text-brand-400 dark:bg-brand-500/10"><CalendarHeart /></div>
       <h3 className="mt-4 font-display text-xl font-bold">{title}</h3>
-      <p className="mt-1 max-w-sm text-stone-500">{body}</p>
+      <p className="mt-1 max-w-sm text-stone-500 dark:text-stone-400">{body}</p>
       <button className="btn-primary mt-5" onClick={action}>{actionLabel}</button>
     </div>
   );

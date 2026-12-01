@@ -55,7 +55,7 @@ function Option({ on, onClick, children, count }: { on: boolean; onClick: () => 
         {on && <Check size={11} strokeWidth={3} />}
       </span>
       <span className="flex-1 truncate">{children}</span>
-      {count != null && <span className="text-xs tabular-nums text-stone-400">{count.toLocaleString()}</span>}
+      {count != null && <span className="text-xs tabular-nums text-stone-500 dark:text-stone-400">{count.toLocaleString()}</span>}
     </button>
   );
 }
@@ -83,7 +83,7 @@ export function FilterBar({ query, facets, onChange }: Props) {
               className={clsx(
                 "min-h-[36px] rounded-full px-3.5 py-1.5 text-sm font-semibold transition",
                 query.price === p.v
-                  ? p.v === "free" ? "bg-emerald-500 text-white" : "bg-stone-900 text-white dark:bg-white dark:text-ink-950"
+                  ? p.v === "free" ? "bg-emerald-700 text-white" : "bg-stone-900 text-white dark:bg-white dark:text-ink-950"
                   : "text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white",
               )}
             >
@@ -147,7 +147,7 @@ export function FilterBar({ query, facets, onChange }: Props) {
         {activeCount > 0 && (
           <button
             onClick={() => onChange({ category: [], source: [], neighborhood: "", time_of_day: "", price: "all", q: "" })}
-            className="chip !border-dashed text-brand-600 dark:text-brand-400"
+            className="chip !border-dashed text-brand-700 dark:text-brand-400"
           >
             <X size={14} /> Clear all ({activeCount})
           </button>

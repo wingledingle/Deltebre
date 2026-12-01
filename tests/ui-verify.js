@@ -118,6 +118,60 @@ const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); c
   const overflow = await mob.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   check('No horizontal overflow on phone', !overflow);
 
+  // ---------- accessibility (axe-core, WCAG 2.1 A/AA): no serious or critical violations
+  const axeSrc = require('fs').readFileSync(require.resolve('axe-core', { paths: [__dirname + '/../web'] }), 'utf8');
+  const axeRun = async (pg, label) => {
+    await pg.addScriptTag({ content: axeSrc });
+    const r = await pg.evaluate(async () => (await window.axe.run(document, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    })).violations.filter(v => ['serious', 'critical'].includes(v.impact)).map(v => `${v.id} (${v.nodes.length}): ${v.nodes[0].target.join(' ')}`));
+    check(`Accessibility (axe): ${label}`, r.length === 0, JSON.stringify(r.slice(0, 4)));
+  };
+  let ax = await mk({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light' });
+  await ax.goto(`${BASE}/?from=${day}&to=${day}`); await ax.waitForSelector('article'); await ax.waitForTimeout(1200);
+  await axeRun(ax, 'day view, light');
+  await ax.click('article >> nth=0 >> h3 a'); await ax.waitForTimeout(900);
+  await axeRun(ax, 'event detail panel');
+  await ax.goto(`${BASE}/?view=sources`); await ax.waitForSelector('table'); await axeRun(ax, 'sources page');
+  let axd = await mk({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
+  await axd.goto(`${BASE}/?from=${day}&to=${day}`); await axd.waitForSelector('article'); await axd.waitForTimeout(1200);
+  await axeRun(axd, 'day view, dark');
+
+  // ---------- map view
+  let mp = await mk({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2 });
+  await mp.goto(`${BASE}/?from=${day}&to=${day}&layout=map`); await mp.waitForSelector('.leaflet-container'); await mp.waitForTimeout(2500);
+  const pins = await mp.locator('.event-pin, .marker-cluster').count();
+  check('Map view renders clustered pins', pins > 3, `${pins} pins/clusters`);
+  await mp.screenshot({ path: OUT + '/10-map.png' });
+  if (!(await mp.locator('.leaflet-marker-icon:has(.event-pin)').count())) {   // everything clustered: zoom into one
+    await mp.locator('.marker-cluster').first().click(); await mp.waitForTimeout(1200);
+  }
+  const pin = mp.locator('.leaflet-marker-icon:has(.event-pin)').first();
+  if (await pin.count()) { await pin.click(); await mp.waitForTimeout(600); }
+  const popBtn = mp.locator('.map-pop-title').first();
+  if (await popBtn.count()) { await popBtn.click(); await mp.waitForTimeout(800); }
+  check('Clicking a map pin opens the event panel', !!await mp.$('[role=dialog][aria-modal=true]'));
+  await axeRun(mp, 'map view');
+
+  // ---------- near me (geolocation granted, viewer at Union Station)
+  const ctxNear = await b.newContext({ viewport: { width: 1280, height: 900 }, geolocation: { latitude: 39.7527, longitude: -105.0000 }, permissions: ['geolocation'] });
+  const nr = await ctxNear.newPage();
+  await nr.goto(`${BASE}/?from=${day}&to=${day}&sort=near`); await nr.waitForSelector('article'); await nr.waitForTimeout(1500);
+  const dists = await nr.$$eval('article', as => as.slice(0, 8).map(a => (a.innerText.match(/([\d.]+|< 0\.1) mi/) || [])[1]).filter(Boolean).map(x => x === '< 0.1' ? 0 : +x));
+  check('Near me sorts by distance', dists.length >= 3 && dists.every((d, i) => i === 0 || d >= dists[i - 1]), JSON.stringify(dists));
+
+  // ---------- calendar feeds
+  const feed = await p.evaluate(async () => { const r = await fetch('/api/calendar.ics?price=free&days=7'); return [r.status, (await r.text()).split('BEGIN:VEVENT').length - 1]; });
+  check('Subscribe feed for a filtered view returns events', feed[0] === 200 && feed[1] > 20, JSON.stringify(feed));
+
+  // ---------- PWA
+  const man = await p.evaluate(async () => (await fetch('/manifest.webmanifest')).json());
+  check('PWA manifest with 192 and 512 icons', man.icons.some(i => i.sizes === '192x192') && man.icons.some(i => i.sizes === '512x512'));
+
+  // ---------- security: static route can't escape the build folder
+  const trav = await p.evaluate(async () => (await (await fetch('/..%2f..%2fdata%2fevents.db')).text()).slice(0, 15));
+  check('Path traversal returns the app shell, not files', trav.toLowerCase().startsWith('<!doctype html'), JSON.stringify(trav));
+
   check('No console/page errors', errors.length === 0, JSON.stringify(errors.slice(0, 5)));
   console.log(`\n${results.filter(r => r.ok).length}/${results.length} checks passed`);
   require('fs').writeFileSync(OUT + '/../ui-checks.json', JSON.stringify(results, null, 2));

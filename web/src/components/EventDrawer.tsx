@@ -111,54 +111,54 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
             {e.title}
           </h2>
 
-          <dl className="mt-5 space-y-4 text-[15px]">
+          <div className="mt-5 space-y-4 text-[15px]">
             <div className="flex gap-3">
-              <Clock className="mt-0.5 shrink-0 text-stone-400" size={18} />
+              <Clock className="mt-0.5 shrink-0 text-stone-500 dark:text-stone-400" size={18} />
               <div>
-                <dt className="sr-only">When</dt>
-                <dd className="font-semibold">{e.ongoing ? fmtRange(e) : fmtLongDay(e.start.slice(0, 10))}</dd>
-                <dd className="text-stone-500 dark:text-stone-400">{e.ongoing ? "Multi-day / recurring" : `${fmtEventTime(e)}${e.all_day ? "" : " MT"}`}</dd>
+                <h3 className="sr-only">When</h3>
+                <p className="font-semibold">{e.ongoing ? fmtRange(e) : fmtLongDay(e.start.slice(0, 10))}</p>
+                <p className="text-stone-500 dark:text-stone-400">{e.ongoing ? "Multi-day / recurring" : `${fmtEventTime(e)}${e.all_day ? "" : " MT"}`}</p>
               </div>
             </div>
             {(e.venue || e.address) && (
               <div className="flex gap-3">
-                <MapPin className="mt-0.5 shrink-0 text-stone-400" size={18} />
+                <MapPin className="mt-0.5 shrink-0 text-stone-500 dark:text-stone-400" size={18} />
                 <div className="min-w-0">
-                  <dt className="sr-only">Where</dt>
-                  <dd className="font-semibold">{e.venue || "Location"}</dd>
-                  {e.address && <dd className="text-stone-500 dark:text-stone-400">{e.address}</dd>}
-                  {e.neighborhood && <dd className="text-stone-500 dark:text-stone-400">{e.neighborhood}</dd>}
-                  <a href={mapsUrl(e)} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">
+                  <h3 className="sr-only">Where</h3>
+                  <p className="font-semibold">{e.venue || "Location"}</p>
+                  {e.address && <p className="text-stone-500 dark:text-stone-400">{e.address}</p>}
+                  {e.neighborhood && <p className="text-stone-500 dark:text-stone-400">{e.neighborhood}</p>}
+                  <a href={mapsUrl(e)} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-400">
                     Open in Maps <ExternalLink size={13} />
                   </a>
                 </div>
               </div>
             )}
             <div className="flex gap-3">
-              <Ticket className="mt-0.5 shrink-0 text-stone-400" size={18} />
+              <Ticket className="mt-0.5 shrink-0 text-stone-500 dark:text-stone-400" size={18} />
               <div>
-                <dt className="sr-only">Price</dt>
-                <dd className={clsx("font-semibold", e.price_type === "free" && "text-emerald-600 dark:text-emerald-400")}>
+                <h3 className="sr-only">Price</h3>
+                <p className={clsx("font-semibold", e.price_type === "free" && "text-emerald-700 dark:text-emerald-400")}>
                   {priceLabel(e)}
                   {e.price_text && e.price_text !== priceLabel(e) && e.price_text.toLowerCase() !== "free" && (
                     <span className="font-normal text-stone-500 dark:text-stone-400"> · {e.price_text}</span>
                   )}
-                </dd>
+                </p>
                 {e.price_inferred && (
-                  <dd className="mt-0.5 flex items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
                     <Info size={12} className="shrink-0" />
                     {e.price_type === "free"
                       ? "No admission fee is listed by the source — confirm with the organizer."
                       : "Sold through a ticketing site; the source doesn't list the price."}
-                  </dd>
+                  </p>
                 )}
                 {e.price_type === "unknown" && (
-                  <dd className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">The source didn't say — check the listing.</dd>
+                  <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">The source didn't say — check the listing.</p>
                 )}
-                {e.age_restriction && <dd className="text-sm text-stone-500 dark:text-stone-400">{e.age_restriction}</dd>}
+                {e.age_restriction && <p className="text-sm text-stone-500 dark:text-stone-400">{e.age_restriction}</p>}
               </div>
             </div>
-          </dl>
+          </div>
 
           <div className="mt-6 grid grid-cols-2 gap-2">
             <a href={googleCalUrl(e)} target="_blank" rel="noreferrer" className="btn-ghost">
@@ -167,7 +167,7 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
             <a href={`/api/events/${e.id}.ics`} className="btn-ghost">
               <CalendarPlus size={16} /> .ics file
             </a>
-            <button onClick={() => onSave(e)} className={clsx("btn-ghost", saved && "!border-brand-500 !text-brand-600 dark:!text-brand-400")}>
+            <button onClick={() => onSave(e)} className={clsx("btn-ghost", saved && "!border-brand-500 !text-brand-700 dark:text-brand-400 dark:!text-brand-400")}>
               <Heart size={16} fill={saved ? "currentColor" : "none"} /> {saved ? "Saved" : "Save"}
             </button>
             <button onClick={share} className="btn-ghost">
@@ -177,7 +177,7 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
 
           {e.description && (
             <section className="mt-7">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-stone-400">About</h3>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">About</h3>
               <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-stone-700 dark:text-stone-300">
                 {e.description}
               </p>
@@ -193,7 +193,7 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
           )}
 
           <section className="mt-7 rounded-2xl bg-stone-50 p-4 dark:bg-ink-850">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-400">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
               <Layers size={13} /> Listed on
             </h3>
             <ul className="mt-2 space-y-1.5 text-sm">
@@ -201,7 +201,7 @@ export function EventDrawer({ e: listEvent, onClose, sourceName, saved, onSave }
                 <li key={s.source} className="flex items-center justify-between gap-3">
                   <span className="font-medium">{sourceName(s.source)}</span>
                   {s.url && (
-                    <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate text-brand-600 hover:underline dark:text-brand-400">
+                    <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate text-brand-700 hover:underline dark:text-brand-400">
                       {hostOf(s.url)} <ExternalLink size={12} />
                     </a>
                   )}

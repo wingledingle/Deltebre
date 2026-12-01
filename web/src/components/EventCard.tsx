@@ -18,7 +18,7 @@ export function PriceBadge({ e, className }: { e: EventItem; className?: string 
       title={e.price_inferred ? "Inferred — the source doesn't state a price" : undefined}
       className={clsx(
         "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold tracking-wide shadow-sm",
-        e.price_type === "free" && "bg-emerald-500 text-white",
+        e.price_type === "free" && "bg-emerald-700 text-white",
         e.price_type === "paid" && "bg-white text-stone-900 dark:bg-ink-950 dark:text-white",
         e.price_type === "unknown" && "bg-white/90 text-stone-500 dark:bg-ink-950/90 dark:text-stone-400",
         className,
@@ -92,7 +92,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
           <CatIcon size={13} className={meta.hue} />
           <span className={meta.hue}>{e.categories[0] || "Event"}</span>
           {e.categories.length > 1 && (
-            <span className="truncate font-medium normal-case tracking-normal text-stone-400">· {e.categories.slice(1, 3).join(", ")}</span>
+            <span className="truncate font-medium normal-case tracking-normal text-stone-500 dark:text-stone-400">· {e.categories.slice(1, 3).join(", ")}</span>
           )}
         </div>
         <h3 className="line-clamp-2 font-display text-[17px] font-bold leading-snug text-stone-900 dark:text-white">
@@ -110,20 +110,20 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distan
         </h3>
         <div className="mt-auto space-y-1 pt-1 text-sm text-stone-600 dark:text-stone-400">
           <p className="flex items-center gap-1.5">
-            <Clock size={14} className="shrink-0 text-stone-400" />
+            <Clock size={14} className="shrink-0 text-stone-500 dark:text-stone-400" />
             <span className="truncate">
               {showDate || e.ongoing ? `${fmtRange(e)}${e.ongoing ? "" : " · " + fmtEventTime(e)}` : fmtEventTime(e)}
             </span>
           </p>
           {e.venue && (
             <p className="flex items-center gap-1.5">
-              <MapPin size={14} className="shrink-0 text-stone-400" />
+              <MapPin size={14} className="shrink-0 text-stone-500 dark:text-stone-400" />
               <span className="truncate">{e.venue}{e.neighborhood ? ` · ${e.neighborhood}` : ""}</span>
               {distance != null && <span className="ml-auto shrink-0 font-semibold text-stone-700 dark:text-stone-300">{distance < 0.1 ? "< 0.1" : distance.toFixed(1)} mi</span>}
             </p>
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs text-stone-400 dark:border-ink-800">
+        <div className="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs text-stone-500 dark:text-stone-400 dark:border-ink-800">
           <span className="truncate">via {sourceName(e.source)}</span>
           {e.also_on.length > 0 && (
             <span className="flex shrink-0 items-center gap-1" title={e.also_on.map((a) => sourceName(a.source)).join(", ")}>

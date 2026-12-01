@@ -46,11 +46,15 @@ export function MapView({ events, onOpen, userLocation }: Props) {
     }).addTo(m);
     layer.current = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45, spiderfyOnMaxZoom: true });
     m.addLayer(layer.current);
-    // open the detail panel from popup buttons (delegated, so popups can be plain HTML)
-    m.getContainer().addEventListener("click", (ev) => {
-      const id = (ev.target as HTMLElement).closest<HTMLElement>("[data-open]")?.dataset.open;
-      const hit = id && byIdRef.current[id];
-      if (hit) openRef.current(hit);
+    // Leaflet stops click propagation inside popups, so wire the popup's button when it opens
+    m.on("popupopen", (pe) => {
+      const btn = pe.popup.getElement()?.querySelector<HTMLButtonElement>("[data-open]");
+      if (!btn) return;
+      btn.onclick = () => {
+        const hit = byIdRef.current[btn.dataset.open || ""];
+        if (hit) { m.closePopup(); openRef.current(hit); }
+      };
+      btn.focus();
     });
     map.current = m;
     return () => { m.remove(); map.current = null; };
@@ -101,7 +105,7 @@ export function MapView({ events, onOpen, userLocation }: Props) {
         <span className="flex items-center gap-1"><span className="event-pin pin-paid !static" /> Paid</span>
         <span className="flex items-center gap-1"><span className="event-pin pin-unknown !static" /> Price TBA</span>
       </div>
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-500">
+      <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
         {events.length - located.length > 0 && <MapPinOff size={13} />}
         Showing {located.length.toLocaleString()} of {events.length.toLocaleString()} events on the map
         {events.length - located.length > 0 ? " — the rest don't list an exact location; switch to List to see them." : "."}

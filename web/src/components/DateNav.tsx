@@ -129,7 +129,7 @@ export function DateStrip({ today, from, to, counts, maxDay, onChange }: Props) 
                   {d === today ? "Today" : format(date, "EEE")}
                 </span>
                 <span className="font-display text-xl font-bold leading-tight">{format(date, "d")}</span>
-                <span className={clsx("text-[10px] font-medium", active ? "opacity-70" : "text-stone-400")}>
+                <span className={clsx("text-[10px] font-medium", active ? "opacity-70" : "text-stone-500 dark:text-stone-400")}>
                   {isFirstOfMonth || d === today ? format(date, "MMM") : c ? `${c.n}` : "–"}
                 </span>
                 <span className="mt-1 h-1 w-8 overflow-hidden rounded-full bg-stone-100 dark:bg-ink-800">
@@ -215,7 +215,7 @@ function MonthPicker({ anchor, today, selected, counts, onPick, onClose }: {
           <ChevronRight size={16} />
         </button>
       </div>
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-stone-400">
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-stone-500 dark:text-stone-400">
         {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => <span key={i}>{d}</span>)}
       </div>
       <div className="mt-1 grid grid-cols-7 gap-1">
@@ -247,7 +247,7 @@ function MonthPicker({ anchor, today, selected, counts, onPick, onClose }: {
           );
         })}
       </div>
-      <p className="mt-3 text-xs text-stone-500">Shading shows how many events are scheduled each day.</p>
+      <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">Shading shows how many events are scheduled each day.</p>
     </div>
     </>,
     document.body,
