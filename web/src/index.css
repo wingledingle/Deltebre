@@ -22,3 +22,19 @@
   .skeleton::after { content: ""; @apply absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/50 to-transparent dark:via-white/5; animation: shimmer 1.4s infinite; }
 }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
+
+/* ---- map */
+.event-pin { display: inline-block; width: 18px; height: 18px; border-radius: 9999px; border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.35); position: relative; }
+.pin-free { background: #10b981; }
+.pin-paid { background: #fe4a11; }
+.pin-unknown { background: #78716c; }
+.map-pop { min-width: 180px; font-family: Inter, system-ui, sans-serif; }
+.map-pop-title { display: block; text-align: left; font-weight: 700; font-size: 14px; line-height: 1.25; color: #c62108;
+  background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.map-pop-meta { margin-top: 4px; font-size: 12px; color: #57534e; }
+.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }
+.dark .leaflet-popup-content-wrapper, .dark .leaflet-popup-tip { background: #181c25; color: #e7e5e4; }
+.dark .map-pop-meta { color: #a8a29e; }
+.dark .map-pop-title { color: #ff6c38; }
+.leaflet-container { font: inherit; }

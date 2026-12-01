@@ -19,7 +19,7 @@ const TIMES = [
   { v: "", label: "Any time" }, { v: "morning", label: "Morning" }, { v: "afternoon", label: "Afternoon" },
   { v: "evening", label: "Evening" }, { v: "night", label: "Late night" },
 ];
-const SORTS = [{ v: "time", label: "Start time" }, { v: "price", label: "Free first, then price" }, { v: "title", label: "A–Z" }];
+const SORTS = [{ v: "time", label: "Start time" }, { v: "near", label: "Nearest to me" }, { v: "price", label: "Free first, then price" }, { v: "title", label: "A–Z" }];
 
 function Popover({ label, active, children, icon, align = "left" }: {
   label: ReactNode; active?: boolean; children: (close: () => void) => ReactNode; icon?: ReactNode; align?: "left" | "right";

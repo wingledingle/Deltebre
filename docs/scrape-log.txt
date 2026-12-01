@@ -35,3 +35,5 @@ Scraping denver: 40 sources, 60 days -> ../data/events.db
   [ok  ] visitdenver         35 events    30.5s  
   [ok  ] westword          1175 events    34.0s  
   [ok  ] dairyblock          53 events    21.9s  
+  [ok  ] denverastro         10 events    61.9s  
+  [ok  ] allevents          278 events    94.6s  

@@ -1,10 +1,11 @@
-import { CalendarHeart, Database, Heart, Moon, Search, Sparkles, Sun, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarHeart, CalendarPlus, Database, Heart, LayoutGrid, Link2, Map as MapIcon, Moon, Navigation, Search, Sparkles, Sun, X } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { api, type DayCount, type EventItem, type Facets, type Query } from "./api";
 import { DateStrip } from "./components/DateNav";
 import { EventCard, EventCardSkeleton, EventRow } from "./components/EventCard";
 import { EventDrawer } from "./components/EventDrawer";
+const MapView = lazy(() => import("./components/MapView").then((m) => ({ default: m.MapView })));
 import { FilterBar } from "./components/Filters";
 import { SourcesPage } from "./components/SourcesPage";
 import { addDaysIso, denverToday, fmtLongDay, relDayLabel, timeBucket } from "./lib/format";
@@ -13,7 +14,7 @@ import { useAsync, useDebounced, useFavorites, useTheme, useUrlState } from "./l
 const TODAY = denverToday();   // initial value only; see useToday() for the live one
 const DEFAULTS = {
   view: "events", from: "", to: "", price: "all", category: [] as string[], source: [] as string[], q: "",
-  neighborhood: "", time_of_day: "", sort: "time", event: "",
+  neighborhood: "", time_of_day: "", sort: "time", event: "", layout: "list",
 };
 const PAGE = 48;
 const BUCKETS = ["All day", "Morning", "Afternoon", "Evening", "Late night"] as const;
@@ -105,7 +106,30 @@ export default function App() {
   const list = events.data?.events || [];
   const datedTotal = events.data?.dated_total ?? 0;
   const ongoing = list.filter((e) => e.ongoing);
-  const dated = list.filter((e) => !e.ongoing);
+  // "Nearest to me": distance computed in the browser; the location never leaves the device
+  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
+  const [geoError, setGeoError] = useState("");
+  useEffect(() => {
+    if (query.sort !== "near" || here) return;
+    if (!navigator.geolocation) { setGeoError("Your browser can't share a location."); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setHere({ lat: p.coords.latitude, lng: p.coords.longitude }); setGeoError(""); },
+      () => setGeoError("Location permission was denied — showing events by start time instead."),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 },
+    );
+  }, [query.sort, here]);
+  const distanceOf = useCallback((e: EventItem) => {
+    if (!here || e.lat == null || e.lng == null) return null;
+    const R = 3958.8, toR = Math.PI / 180;
+    const dLat = (e.lat - here.lat) * toR, dLng = (e.lng - here.lng) * toR;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(here.lat * toR) * Math.cos(e.lat * toR) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }, [here]);
+  const datedRaw = list.filter((e) => !e.ongoing);
+  const dated = useMemo(() => {
+    if (query.sort !== "near" || !here) return datedRaw;
+    return [...datedRaw].sort((a, b) => (distanceOf(a) ?? 1e9) - (distanceOf(b) ?? 1e9) || a.start.localeCompare(b.start));
+  }, [datedRaw, query.sort, here, distanceOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const visible = dated.slice(0, shown);
   const multiDay = query.from !== query.to;
 
@@ -212,11 +236,12 @@ export default function App() {
         <main className="mx-auto max-w-7xl px-4 pb-24 pt-8">
           <h1 className="font-display text-3xl font-extrabold tracking-tight">Saved events</h1>
           <p className="mt-1 text-stone-500">Saved on this device. {upcomingSaved.length} upcoming.</p>
+          {upcomingSaved.length > 0 && <CalendarActions ids={upcomingSaved.map((e) => e.id)} />}
           {upcomingSaved.length === 0 ? (
             <Empty title="Nothing saved yet" body="Tap the heart on any event to keep it here." action={() => setState({ view: "events" })} actionLabel="Browse events" />
           ) : (
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {upcomingSaved.map((e) => <EventCard key={e.id} e={e} sourceName={sourceName} onOpen={open} saved onSave={toggle} showDate />)}
+              {upcomingSaved.map((e) => <EventCard key={e.id} e={e} sourceName={sourceName} onOpen={open} saved onSave={toggle} showDate distance={distanceOf(e)} />)}
             </div>
           )}
         </main>
@@ -258,14 +283,43 @@ export default function App() {
             <FilterBar query={query} facets={facets} onChange={(p) => setState(p as Partial<typeof DEFAULTS>)} />
           </div>
 
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-900" role="tablist" aria-label="Layout">
+              {[{ v: "list", label: "List", icon: LayoutGrid }, { v: "map", label: "Map", icon: MapIcon }].map((t) => (
+                <button key={t.v} role="tab" aria-selected={state.layout === t.v} onClick={() => setState({ layout: t.v })}
+                  className={clsx("inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition",
+                    state.layout === t.v ? "bg-stone-900 text-white dark:bg-white dark:text-ink-950" : "text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white")}>
+                  <t.icon size={15} /> {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {query.sort !== "near" && (
+                <button className="chip" onClick={() => setState({ sort: "near" })}><Navigation size={14} /> Near me</button>
+              )}
+              <a className="chip" href={feedUrl(query)} title="Subscribe in Google Calendar, Apple Calendar or Outlook; it updates automatically">
+                <CalendarPlus size={14} /> Subscribe to this view
+              </a>
+            </div>
+          </div>
+          {query.sort === "near" && (geoError || !here) && (
+            <p className="mt-3 text-sm text-stone-500" role="status">{geoError || "Finding your location…"}</p>
+          )}
+
           {events.error && (
             <div className="mt-8 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
               Couldn't load events: {events.error}
             </div>
           )}
 
+          {state.layout === "map" && events.data && (
+            <Suspense fallback={<div className="skeleton mt-6 h-[68vh] min-h-[420px] rounded-2xl" aria-label="Loading map" />}>
+              <MapView events={[...dated, ...ongoing]} onOpen={open} userLocation={here} />
+            </Suspense>
+          )}
+
           {/* ---------------------------------------------------------- ongoing rail */}
-          {ongoing.length > 0 && (
+          {state.layout !== "map" && ongoing.length > 0 && (
             <section className="mt-8">
               <h2 className="mb-3 flex items-baseline gap-2 font-display text-xl font-bold">
                 Ongoing & multi-day <span className="text-sm font-medium text-stone-400">{ongoing.length}</span>
@@ -282,7 +336,7 @@ export default function App() {
           )}
 
           {/* ---------------------------------------------------------- results */}
-          <div id="results" tabIndex={-1} className={clsx("scroll-mt-24 outline-none transition-opacity", events.loading && events.data && "opacity-50")}>
+          <div id="results" tabIndex={-1} hidden={state.layout === "map"} className={clsx("scroll-mt-24 outline-none transition-opacity", events.loading && events.data && "opacity-50")}>
             {events.loading && !events.data && (
               <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {Array.from({ length: 8 }, (_, i) => <EventCardSkeleton key={i} />)}
@@ -312,7 +366,7 @@ export default function App() {
                     )}
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                       {b.items.map((e) => (
-                        <EventCard key={e.id} e={e} sourceName={sourceName} onOpen={open} saved={has(e.id)} onSave={toggle} />
+                        <EventCard key={e.id} e={e} sourceName={sourceName} onOpen={open} saved={has(e.id)} onSave={toggle} distance={distanceOf(e)} />
                       ))}
                     </div>
                   </div>
@@ -353,6 +407,34 @@ function Empty({ title, body, action, actionLabel }: { title: string; body: stri
       <h3 className="mt-4 font-display text-xl font-bold">{title}</h3>
       <p className="mt-1 max-w-sm text-stone-500">{body}</p>
       <button className="btn-primary mt-5" onClick={action}>{actionLabel}</button>
+    </div>
+  );
+}
+
+
+function feedUrl(q: Query) {
+  const p = new URLSearchParams();
+  if (q.price !== "all") p.set("price", q.price);
+  q.category.forEach((c) => p.append("category", c));
+  q.source.forEach((c) => p.append("source", c));
+  if (q.q) p.set("q", q.q);
+  if (q.neighborhood) p.set("neighborhood", q.neighborhood);
+  if (q.time_of_day) p.set("time_of_day", q.time_of_day);
+  return `webcal://${location.host}/api/calendar.ics${p.toString() ? "?" + p : ""}`;
+}
+
+function CalendarActions({ ids }: { ids: string[] }) {
+  const [copied, setCopied] = useState(false);
+  const qs = new URLSearchParams();
+  ids.forEach((i) => qs.append("ids", i));
+  const https = `${location.origin}/api/calendar.ics?${qs}`;
+  return (
+    <div className="mt-4 flex flex-wrap gap-2">
+      <a className="btn-ghost" href={https} download="my-denver-events.ics"><CalendarPlus size={16} /> Download all ({ids.length})</a>
+      <a className="btn-ghost" href={https.replace(/^https?:/, "webcal:")}><CalendarPlus size={16} /> Subscribe (stays updated)</a>
+      <button className="btn-ghost" onClick={async () => { try { await navigator.clipboard.writeText(https); setCopied(true); } catch { /* ignore */ } }}>
+        <Link2 size={16} /> {copied ? "Feed link copied" : "Copy feed link"}
+      </button>
     </div>
   );
 }

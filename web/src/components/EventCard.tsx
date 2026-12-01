@@ -61,9 +61,10 @@ interface Props {
   saved: boolean;
   onSave: (e: EventItem) => void;
   showDate?: boolean;
+  distance?: number | null;
 }
 
-function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate }: Props) {
+function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate, distance }: Props) {
   const meta = catMeta(e.categories[0]);
   const CatIcon = meta.icon;
   return (
@@ -118,6 +119,7 @@ function EventCardInner({ e, sourceName, onOpen, saved, onSave, showDate }: Prop
             <p className="flex items-center gap-1.5">
               <MapPin size={14} className="shrink-0 text-stone-400" />
               <span className="truncate">{e.venue}{e.neighborhood ? ` · ${e.neighborhood}` : ""}</span>
+              {distance != null && <span className="ml-auto shrink-0 font-semibold text-stone-700 dark:text-stone-300">{distance < 0.1 ? "< 0.1" : distance.toFixed(1)} mi</span>}
             </p>
           )}
         </div>
