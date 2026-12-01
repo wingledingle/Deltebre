@@ -87,9 +87,13 @@ def enrich_neighborhoods(events: Iterable[Event]) -> int:
     pts: dict[str, list[tuple[float, float]]] = defaultdict(list)
     venue_loc: dict[str, tuple[float, float]] = {}
     venue_hood: dict[str, str] = {}
+    from collections import Counter
+    venue_addr: dict[str, Counter] = {}
     for ev in events:
         c = _coords(ev)
         vk = _venue_key(ev.venue)
+        if vk and len(vk) > 4 and ev.address and re.match(r"\d", ev.address):
+            venue_addr.setdefault(vk, Counter())[ev.address] += 1
         if c and vk and len(vk) > 4:
             venue_loc.setdefault(vk, c)
         if ev.neighborhood and vk and len(vk) > 4:
@@ -100,6 +104,8 @@ def enrich_neighborhoods(events: Iterable[Event]) -> int:
     filled = 0
     for ev in events:
         vk = _venue_key(ev.venue)
+        if not ev.address and vk in venue_addr:
+            ev.address = venue_addr[vk].most_common(1)[0][0]   # the street address other sources give this venue
         if not _coords(ev) and vk in venue_loc:
             ev.lat, ev.lng = venue_loc[vk]
         if ev.neighborhood:

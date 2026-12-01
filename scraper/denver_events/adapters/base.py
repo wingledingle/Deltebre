@@ -140,7 +140,7 @@ def event_from_jsonld(o: dict, src: Source) -> Optional[Event]:
         source=src.key, title=title, start=start, end=end,
         all_day=is_date_only(sd), url=o.get("url") or (o.get("@id") if str(o.get("@id", "")).startswith("http") else "") or "",
         description=clean_text(o.get("description")), image=img_url(o.get("image")),
-        venue=venue or src.default_venue, address=clean_text(address, 200) or src.default_address,
+        venue=venue, address=clean_text(address, 200),   # source defaults are applied by the pipeline, which knows the exceptions
         lat=lat, lng=lng, price_min=pmin, price_max=pmax, price_text=ptext, ticket_url=turl, is_free=is_free,
     )
     if not ev.url and turl:
