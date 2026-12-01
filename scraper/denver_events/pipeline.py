@@ -88,6 +88,35 @@ def is_ongoing(ev: Event) -> bool:
     return span > timedelta(days=1) or ("run" in ev.tags and span > timedelta(hours=12))
 
 
+_DAYNAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def _weekly_occurrences(ev: Event, window_end: datetime, window_start: datetime | None = None) -> list:
+    """'MindFree Friday', Dec 4 – Feb 12, 7 pm: a weekly series, not a ten-week run. One event per week."""
+    import copy
+    if not ev.end or ev.all_day or ev.end - ev.start <= timedelta(days=6):
+        return [ev]
+    span = ev.end - ev.start
+    if ev.start.weekday() != ev.end.weekday() or span.days % 7 or span.seconds:
+        return [ev]
+    wd = _DAYNAMES[ev.start.weekday()]
+    text = f"{ev.title} {ev.description}"
+    if not (re.search(rf"\b{wd}s?\b", ev.title, re.I) or
+            re.search(rf"\b(every|each)\s+{wd}\b|\bweekly\b|\bevery week\b", text, re.I)):
+        return [ev]
+    out, d = [], ev.start
+    while d <= ev.end and d <= window_end:
+        o = copy.copy(ev)
+        o.tags = list(ev.tags) + (["recurring"] if "recurring" not in ev.tags else [])
+        o.start, o.end = d, None
+        o.source_id = f"{ev.source_id or ev.url}#{d.date().isoformat()}"
+        out.append(o)
+        d += timedelta(days=7)
+    if window_start is not None:
+        out = [o for o in out if o.start.date() >= window_start.date()] or out[-1:]
+    return out or [ev]
+
+
 def _row_to_event(r: sqlite3.Row) -> Event:
     from .normalize import parse_dt
     ev = Event(source=r["source"], title=r["title"], start=parse_dt(r["start"]), url=r["url"],
@@ -199,8 +228,9 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
                 ev.all_day = True
             classify_price(ev, src)
             classify_categories(ev, src)
-            ev.compute_id()
-            events.append(ev)
+            for occ in _weekly_occurrences(ev, end, start):
+                occ.compute_id()
+                events.append(occ)
     except Exception as e:  # noqa: BLE001 - one bad source must not sink the run
         error = f"{type(e).__name__}: {e}"
         ctx.warn(traceback.format_exc(limit=3))

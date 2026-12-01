@@ -224,7 +224,10 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
                     etz = ZoneInfo(tzname)
                 except Exception:  # noqa: BLE001
                     etz = TZ
-                # times are local to the event's own zone ("7:00 PM Central" is 6:00 PM in Denver)
+                # The listed wall-clock time is what the organizer means. For a venue in Colorado it's Denver time,
+                # whatever zone the organizer's account is set to ("2 PM" in the description, America/New_York).
+                if ((e.get("primary_venue") or {}).get("address") or {}).get("region") in ("CO", "Colorado"):
+                    etz = TZ
                 st = parse_dt(f"{e.get('start_date')} {e.get('start_time') or '00:00'}", default_tz=etz)
                 if not st or e.get("id") in seen:
                     continue
@@ -328,7 +331,8 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
             t.decompose()
         blocks = page.select("main, article, [role=main], .tribe-events-single, .entry-content, #content")
         main = max(blocks, key=lambda b: len(b.get_text(" ", strip=True)), default=page)
-        if len(main.get_text(" ", strip=True)) < 200:
+        if len(main.get_text(" ", strip=True)) < max(400, 0.35 * len(page.get_text(" ", strip=True))):
+            # a small block (an FAQ item, an empty <main> shell) isn't the event body: read the whole page
             main = page
         text = (adm.group(1) + ". " if adm else "") + main.get_text(" ", strip=True)[:6000]
         if need_time:   # "Hours: 9 a.m. – 3 p.m." / "Time: 10:00 AM - 2:00 PM"
@@ -462,6 +466,40 @@ def _times_for_date(occ: str, d) -> list:
     return out
 
 
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def _segment_for_day(occ: str, d) -> str:
+    """'Every Mon..Fri, 3:00 PM – 9:30 PM | Every Sunday, Saturday, 12:00 PM – 9:30 PM' -> the part for d."""
+    segs = [x.strip() for x in occ.split("|") if x.strip()]
+    if len(segs) < 2:
+        return occ
+    from ..normalize import MONTHS
+    for x in segs:
+        m = _DATE_TOKEN.search(x)
+        if m and (MONTHS[m.group(1)[:3].lower()], int(m.group(2))) == (d.month, d.day):
+            return x
+    wd = _WEEKDAYS[d.weekday()]
+    for x in segs:
+        if re.match(r"every\b", x, re.I) and re.search(rf"\b{wd}s?\b", x, re.I):
+            return x
+    return occ
+
+
+def _past_through(seg: str, d) -> bool:
+    """'…, through Nov 30' when d is Dec 29: the series has ended."""
+    from datetime import date as _date
+    from ..normalize import MONTHS
+    m = re.search(r"\bthrough\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b", seg, re.I)
+    if not m:
+        return False
+    try:
+        end = _date(d.year, MONTHS[m.group(1)[:3].lower()], int(m.group(2)))
+    except ValueError:
+        return False
+    return end < d and (d - end).days < 180
+
+
 def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
     days = min((ctx.end.date() - ctx.start.date()).days, src.config.get("max_days", 30))
 
@@ -491,14 +529,17 @@ def westword(ctx: Ctx, src: Source) -> Iterator[Event]:
                 tix = it.select_one(".event-tickets")
                 price = tix.get_text(" ", strip=True) if tix else ""
                 occ = (it.select_one(".event-occurrences") or it).get_text(" ", strip=True)
-                t = parse_time(occ)
+                seg = _segment_for_day(occ, d)
+                if _past_through(seg, d):
+                    continue
+                t = parse_time(seg)
                 day_times = _times_for_date(occ, d)
                 if len(day_times) > 1:          # several shows that day: one listing per show
                     t = day_times[0]
                 elif day_times:
                     t = day_times[0]
                 # "11:00 am – 12:30 pm" is a range; "2:00 pm | 7:00 pm" is two separate shows
-                rng = re.search(r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)", occ, re.I)
+                rng = re.search(r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)", seg, re.I)
                 t_end = parse_time(rng.group(2)) if rng else None
                 loc = it.select_one(".event-location-name")
                 addr = it.select_one(".event-location-address")

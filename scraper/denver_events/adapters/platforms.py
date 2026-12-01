@@ -188,6 +188,12 @@ def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
                              r"(?=[,.(]|\s+(?:located|in|on|at)\b)", desc)
             street = re.search(r"\b\d{2,6}\s+[NSEW]?\.?\s*[\w. ]{2,40}?\b(?:St|Street|Ave|Avenue|Blvd|Rd|Road|Dr|Drive|Way|Pkwy|Pl|Ct|Ln)\b\.?"
                                r"(?:,?\s*(?:Suite|Ste|Unit|#)\s*\w+)?", desc)
+            offsite_addr = ""
+            if not loc and not held:
+                offsite_addr = clean_text(d.get("locationDetails") or "")
+                tm = re.search(r"\bat (?:the )?([A-Z][\w'&.\- ]{2,50})$", d.get("title") or "")
+                if tm:
+                    held = tm      # group(1) is the place
             types = [ent.get("eventTypes", {}).get(t, {}).get("name", "") for t in d.get("typeIds") or []]
             auds = [ent.get("eventAudiences", {}).get(t, {}).get("name", "") for t in d.get("audienceIds") or []]
             yield Event(
@@ -195,7 +201,8 @@ def bibliocommons(ctx: Ctx, src: Source) -> Iterator[Event]:
                 end=parse_dt(d.get("end")), url=f"https://{lib}.bibliocommons.com/events/{e.get('id') or eid}",
                 description=clean_text(d.get("description")),
                 venue=held.group(1).strip() if held else (f"{loc.get('name')}" if loc.get("name") else src.default_venue),
-                address=(street.group(0) if street else "") if held else
+                address=offsite_addr if offsite_addr and not street else (street.group(0) if street else "") if held else
+                offsite_addr if not loc else
                 ", ".join(x for x in (" ".join(x for x in (a.get("number"), a.get("street")) if x),
                                       a.get("city"), a.get("state"), a.get("zip")) if x),
                 lat=None if held else _f(geo.get("lat")), lng=None if held else _f(geo.get("lng")),

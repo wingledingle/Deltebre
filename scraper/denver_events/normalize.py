@@ -214,7 +214,7 @@ _PAID_CUES = re.compile(
     r"with (paid |general )?admission|registration fee|ticketed (event|exhibition|experience)|ticket tiers?|"
     r"admission (fee|required|applies)|with the purchase of (your |a )?tickets?|timed[- ]entry tickets?|"
     r"select (?:a |your )?[\w -]{0,25}tickets?|general admission tickets?|\bga tickets?)", re.I)
-_PWYW = re.compile(r"(suggested\s+donation|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
+_PWYW = re.compile(r"(suggest(?:ed)?\s+(?:minimum\s+|an?\s+)?(?:\$\d+\s+)?donation|donation[- ]based|pay[\s-]+what[\s-]+you[\s-]+(can|wish|want)|name your (own )?price|"
                    r"sliding scale|by donation)", re.I)
 
 
@@ -443,9 +443,17 @@ def canonical_venue(v: str) -> str:
     return VENUE_ALIASES.get(k, k)
 
 
+def address_key(addr: str) -> str:
+    """'2501 Dallas Street, Aurora' -> '2501 dallas' (street number + first street word)."""
+    m = re.match(r"\s*(\d{2,6})\s+(?:[NSEW]\.?\s+)?([A-Za-z0-9]+)", addr or "")
+    return f"{m.group(1)} {m.group(2).lower()}" if m else ""
+
+
 def venues_compatible(a: Event, b: Event) -> bool:
     if canonical_venue(a.venue) == canonical_venue(b.venue):
         return True
+    if address_key(a.address) and address_key(a.address) == address_key(b.address):
+        return True     # "Cheluna Brewing" inside "Stanley Marketplace": one building, two names
     ta, tb = _venue_tokens(canonical_venue(a.venue)), _venue_tokens(canonical_venue(b.venue))
     if not ta or not tb:
         return True
@@ -509,8 +517,17 @@ def is_duplicate(a: Event, b: Event) -> bool:
         return False   # same chain/series, different locations
     if a.source == b.source and a.source_id and b.source_id and a.source_id != b.source_id:
         # one source listing two distinct occurrences — unless it's a double-post of the identical listing
-        return (a.title.strip().lower() == b.title.strip().lower() and a.start == b.start and not a.all_day
-                and a.venue and canonical_venue(a.venue) == canonical_venue(b.venue))
+        if a.start != b.start or a.all_day or b.all_day:
+            return False
+        ta, tb = norm_title(a.title), norm_title(b.title)
+        short, long_ = sorted((ta, tb), key=len)
+        from difflib import SequenceMatcher
+        same_title = bool(short) and (ta == tb or (len(short) >= 8 and long_.startswith(short))
+                                      or SequenceMatcher(None, ta, tb).ratio() >= 0.9)
+        same_place = bool(a.venue or a.address) and (
+            canonical_venue(a.venue) == canonical_venue(b.venue)
+            or (address_key(a.address) and address_key(a.address) == address_key(b.address)))
+        return same_title and same_place
     # Same exact start and near-identical title: the same event even if the venue names disagree
     if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) <= 600:
         from difflib import SequenceMatcher
@@ -524,7 +541,9 @@ def is_duplicate(a: Event, b: Event) -> bool:
             (a.all_day or b.all_day or abs((a.start - b.start).total_seconds()) > 600):
         return False   # a venue-less "Open Mic" would otherwise match every open mic in town
     if dedupe_key(a) == dedupe_key(b):
-        return times_compatible(a, b) or a.ongoing_hint or b.ongoing_hint
+        if times_compatible(a, b) or a.ongoing_hint or b.ongoing_hint:
+            return True
+        return _same_listing_other_time(a, b)
     if (not a.venue or not b.venue) and not (dedupe_key(a) == dedupe_key(b)):
         from difflib import SequenceMatcher
         if SequenceMatcher(None, norm_title(a.title), norm_title(b.title)).ratio() < 0.9:
@@ -532,6 +551,25 @@ def is_duplicate(a: Event, b: Event) -> bool:
     return times_compatible(a, b) and title_similar(a, b) and (
         bool(_venue_tokens(canonical_venue(a.venue)) & _venue_tokens(canonical_venue(b.venue)))
         or canonical_venue(a.venue) == canonical_venue(b.venue) or not (a.venue and b.venue))
+
+
+_AGGREGATORS = {"do303", "westword", "eventbrite", "allevents", "meetup", "visitdenver"}
+
+
+def _same_listing_other_time(a: Event, b: Event) -> bool:
+    """The identical title at the same place on the same day, listed at different times by two sources:
+    doors vs show (7 pm / 8 pm), or an aggregator's wrong time vs the venue's own calendar."""
+    if a.source == b.source or a.all_day or b.all_day or not (a.venue and b.venue):
+        return False
+    if _full_norm(a.title) != _full_norm(b.title):
+        return False
+    gap = abs((a.start - b.start).total_seconds())
+    if gap <= 2 * 3600 - 1:
+        return True
+    if _generic(a.title):
+        return False
+    # a venue's own listing beats an aggregator's time, whatever the gap
+    return (a.source in _AGGREGATORS) != (b.source in _AGGREGATORS)
 
 
 def completeness(ev: Event) -> int:
@@ -618,7 +656,8 @@ def merge_duplicates(events: Iterable[Event], priority: dict[str, int]) -> list[
             if i in rep_of:
                 continue
             rep_of[i] = i
-            for j in sorted(cands.get(i, ()), key=lambda j: order.index(j)):
+            for j in sorted(cands.get(i, ()), key=lambda j: (abs((day_events[j].start - day_events[i].start).total_seconds()),
+                                                                order.index(j))):
                 if j not in rep_of and is_duplicate(day_events[i], day_events[j]):
                     rep_of[j] = i
         for i, r in rep_of.items():

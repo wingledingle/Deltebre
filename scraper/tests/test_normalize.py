@@ -514,3 +514,75 @@ def test_round8_price_text_rounds_half_up_like_the_ui():
     e = ev(price_min=14.5, price_max=14.5)
     classify_price(e, SRC)
     assert e.price_text == "$15"
+
+
+# ---- accuracy audit 8 (seed 97531) regressions
+def _e(**kw):
+    from datetime import datetime
+    from denver_events.models import Event
+    from denver_events.normalize import TZ
+    base = dict(source="do303", title="X", start=datetime(2026, 12, 11, 19, 0, tzinfo=TZ))
+    base.update(kw)
+    return Event(**base)
+
+
+def test_round10_same_street_address_is_same_venue():
+    from denver_events.normalize import is_duplicate
+    a = _e(source="stanley", title="Live Music: Karli + Toni", venue="Cheluna Brewing", address="2501 Dallas Street, Aurora")
+    b = _e(title="Live Music: Karli + Toni", venue="Stanley Marketplace", address="2501 Dallas St, Aurora, CO")
+    assert is_duplicate(a, b)
+
+
+def test_round10_same_source_double_post_with_title_variant():
+    from denver_events.normalize import is_duplicate
+    a = _e(source="eventbrite", source_id="1", title="Snap Crackle Poetry! Open Mic!", venue="Mutiny Comics & Coffee",
+           address="3483 South Broadway, Englewood")
+    b = _e(source="eventbrite", source_id="2", title="Snap Crackle Poetry", venue="Mutiny Information Cafe",
+           address="3483 South Broadway, Englewood")
+    assert is_duplicate(a, b)
+    c = _e(source="eventbrite", source_id="3", title="Snap Crackle Poetry", venue="Mutiny Information Cafe",
+           address="3483 South Broadway, Englewood", start=b.start.replace(hour=21))
+    assert not is_duplicate(b, c)     # same source, different time: a second session
+
+
+def test_round10_doors_vs_show_and_venue_beats_aggregator_time():
+    from denver_events.normalize import is_duplicate
+    a = _e(title="Saturnalia - 18+", venue="Marquis")
+    b = _e(source="westword", title="Saturnalia – 18+", venue="Marquis Theater", start=a.start.replace(hour=20))
+    assert is_duplicate(a, b)
+    c = _e(title="Drag Queen Bingo Brunch", venue="Dairy Block", address="1800 Wazee Street")
+    d = _e(source="dairyblock", title="Drag Queen Bingo Brunch", venue="Denver Milk Market",
+           address="1800 Wazee St Suite 100", start=c.start.replace(hour=11))
+    assert is_duplicate(c, d)
+    e = _e(source="westword", title="Drag Queen Bingo Brunch", venue="Dairy Block", start=c.start.replace(hour=11))
+    assert not is_duplicate(c, e)     # two aggregators 8 h apart: could be two shows
+
+
+def test_round10_suggested_donation_is_pwyw():
+    from denver_events.normalize import price_evidence
+    assert price_evidence("Free to attend. We suggest a $5 donation.")[0] == "pwyw"
+    assert price_evidence("Suggested minimum donation: $5")[0] == "pwyw"
+
+
+def test_round10_westword_weekday_segment_and_through_date():
+    from datetime import date
+    from denver_events.adapters.aggregators import _past_through, _segment_for_day
+    occ = ("Every Monday, Tuesday, Wednesday, Thursday, Friday, 3:00 PM – 9:30 PM, through Jan 3 | "
+           "Every Sunday, Saturday, 12:00 PM – 9:30 PM")
+    assert _segment_for_day(occ, date(2026, 12, 26)).startswith("Every Sunday")
+    assert _segment_for_day(occ, date(2026, 12, 22)).startswith("Every Monday")
+    assert _past_through("Every -1th Tuesday of every month, 7:00 PM – 9:00 PM, through Nov 30", date(2026, 12, 29))
+    assert not _past_through(occ, date(2026, 12, 29))
+
+
+def test_round10_weekly_series_becomes_weekly_events():
+    from datetime import datetime, timedelta
+    from denver_events.normalize import TZ
+    from denver_events.pipeline import _weekly_occurrences
+    s = datetime(2026, 12, 4, 19, 0, tzinfo=TZ)
+    e = _e(source="allevents", title="MindFree Friday: Sound Healing", start=s, end=datetime(2027, 2, 12, 19, 0, tzinfo=TZ))
+    occ = _weekly_occurrences(e, s + timedelta(days=60), s)
+    assert [o.start.date().isoformat() for o in occ[:2]] == ["2026-12-04", "2026-12-11"]
+    assert all(o.end is None for o in occ) and len({o.source_id for o in occ}) == len(occ)
+    run = _e(title="Holiday Market", start=s, end=s + timedelta(days=14))
+    assert _weekly_occurrences(run, s + timedelta(days=60), s) == [run]

@@ -40,7 +40,8 @@ def _detail_prices(ctx: Ctx, url: str) -> tuple[float, float] | None:
         t.decompose()
     blocks = page.select("main, article, [role=main], .entry-content, #content")
     main = max(blocks, key=lambda b: len(b.get_text(" ", strip=True)), default=page)
-    if len(main.get_text(" ", strip=True)) < 200:
+    if len(main.get_text(" ", strip=True)) < max(400, 0.35 * len(page.get_text(" ", strip=True))):
+        # a small block (an FAQ item, an empty <main> shell) isn't the event body: read the whole page
         main = page                     # an empty <main> shell: fall back to the whole page
     text = main.get_text(" ", strip=True)[:8000]
     evd = price_evidence(text)
