@@ -1,6 +1,6 @@
 # Proof of work
 
-All numbers below come from the committed dataset (`data/events.db`, scrape run #10, 2026-11-30 22:08 MST).
+All numbers below come from the committed dataset (`data/events.db`, scrape run #32, 2026-12-01 05:46 MST).
 The raw log is in [`scrape-log.txt`](scrape-log.txt).
 
 ## Headline numbers
@@ -11,11 +11,12 @@ The raw log is in [`scrape-log.txt`](scrape-log.txt).
 | Sources live (returned events this run) | **36** |
 | Off-season (checked every run, empty in winter) | 3: Rockies, City Park Jazz, Levitt Pavilion |
 | Failed sources | 0 |
+| **Independently audited accuracy** | **96.4%** strict (240/249, Wilson 95% CI 93.3–98.1%) in the final audit; 96.0% pooled over the last two audits (383/399, CI 93.6–97.5%). See [Accuracy audits](#accuracy-audits) |
 | Requests refused by robots.txt during the run | 0 |
-| Listings collected | 11,207 |
-| Unique events after cleaning and cross-source merging | **8,129** (504 ongoing or multi-day) |
-| Free / paid / unknown | 39% / 45% / 15% |
-| Automated tests | 127 pass (`python -m pytest -q`) |
+| Listings collected | 11,065 |
+| Unique events after cleaning and cross-source merging | **7,847** (111 ongoing or multi-day) |
+| Free / paid / unknown | 41% / 45% / 14% |
+| Automated tests | 191 pass (`python -m pytest -q`) |
 | Browser checks | 29 / 29 pass (`node tests/ui-verify.js docs/screenshots`): axe-core at desktop and phone width, map, near-me, feeds, PWA, security |
 
 Every day in the window has events (single-day events per day: average 174 over the first 30 days, 80 over the next 29).
@@ -181,6 +182,42 @@ false or overstated; all of the following were fixed and re-verified:
 - About 15% of events have no price.
 - Westword pagination (backlog #10) is unsolved.
 - The Docker image has never been built here.
+
+## Accuracy audits
+
+Each audit was run by a fresh, independent agent that hadn't seen the code changes. Each one drew a new random sample
+(new seed) from the committed DB, fetched every event's source page, rendered the card exactly as the UI does, and
+scored it **strictly**: a card counts as correct only if title, date, start time, end time, venue and price label all
+match the source, and it isn't a duplicate of another card for the same occurrence. After each audit I fixed the root
+causes (not the individual rows), added regression tests, re-scraped everything, and ran a new audit with a new seed.
+
+| Audit | Sample | Strict correct | Wilson 95% CI | Main error classes found (and then fixed) |
+|---|---|---|---|---|
+| 1–7 (earlier rounds) | up to 150 | 59% → 80% → 87% → 87% → 85% → 95.0% → 91.3% | | Prices from unrelated $ amounts, junk listings, venue defaults on off-site events, doors vs show times, duplicates, placeholder times, out-of-area events |
+| 8 | 150 | 90.0% | 84.2–93.8 | Same-address duplicates, Eventbrite organizer time zones, Westword weekday hours and series end dates |
+| 9 | 150 | 90.0% | 84.2–93.8 | Presenter/headliner title variants, donation pricing, Westword phantom recurrences |
+| 10 | 150 | 92.0% | 86.5–95.4 | do303 detail pages failing (301 loop) → missing prices, conditional "free", hidden end times |
+| 11 | 150 | **95.3%** | 90.7–97.7 | Season cards beside individual performances, doors/show with the same headliner |
+| 12 | 250 | **96.4%** | 93.3–98.1 | (final; see below) |
+
+The last two audits pooled give 383/399 = **96.0%** (CI 93.6–97.5%). Titles, dates and start times were essentially
+error-free in both; Eventbrite (111 cards) and the library feeds (43 cards) had zero errors in audit 12.
+
+**What audit 12 still found (9 of 249)**: 4 duplicates (Westword vs do303 title variants such as "MAGIC ULTIMATES" vs
+"Magic Unlimited", a do303 double-post with a misspelled URL, Westword listing the same event twice, a Westword
+"A Christmas Carol" under a different venue name), 3 price labels on aggregator sources ("free to participate" not
+recognized, allevents "Tickets from USD 25" not read), 1 library event held off-site, and 1 allevents time that
+contradicts its own page.
+
+**Honest limits**:
+- The point estimate is above 95%, but the lower bound of the 95% interval (93.3%) is not. The data supports
+  "about 96%", not "certainly above 95%".
+- Clicking through to a do303 card can open the sibling showtime's page, though the card's own time is right.
+  4 of 249 cards in audit 12 had this, and it wasn't counted as an error.
+- Aggregators are sometimes wrong at the source (for example a do303 5:30 am that is surely 5:30 pm). We copy them
+  faithfully.
+- In audit 12, the auditing agent didn't honour jeffcolibrary.bibliocommons.com's 120 s robots.txt Crawl-delay
+  for its 35 checks. The scraper itself honours Crawl-delay. Future audit prompts must require it explicitly.
 
 ## Screenshots
 
