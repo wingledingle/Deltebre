@@ -248,6 +248,9 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             _title_date_fix(ev)
             if "run" in ev.tags and src.key == "dcpa" and ev.end and ev.end - ev.start > timedelta(days=1):
                 ev.all_day = True      # matinees and evenings: no single daily time is right
+            if re.fullmatch(r"\s*(denver|aurora|lakewood|englewood|littleton|arvada|westminster|golden|centennial)"
+                            r"(,?\s*(co|colorado))?(,?\s*(us|usa|united states))?\s*", ev.venue or "", re.I):
+                ev.venue = ""
             classify_price(ev, src)
             classify_categories(ev, src)
             for occ in _weekly_occurrences(ev, end, start):
@@ -312,7 +315,8 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
             out_of_area[ev.source] = out_of_area.get(ev.source, 0) + 1
     kind = {s.key: s.kind for s in sources}
     prio = {k: PRIORITY.get(v, 1) for k, v in kind.items()}
-    merged = absorb_into_ongoing(merge_duplicates(kept_events, prio), prio)
+    from .normalize import drop_redundant_runs
+    merged = drop_redundant_runs(absorb_into_ongoing(merge_duplicates(kept_events, prio), prio), prio)
     enrich_neighborhoods(merged)
     kept_by_source: dict[str, list[Event]] = {}
     for ev in merged:

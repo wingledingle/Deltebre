@@ -665,3 +665,31 @@ def test_round12_holders_get_free_is_not_a_free_event():
 def test_round12_price_evidence_ignores_conditional_free():
     from denver_events.normalize import price_evidence
     assert price_evidence("Portal Pass holders enjoy FREE ENTRY and additional discounts.") is None
+
+
+# ---- accuracy audit 11 (seed 31415) regressions
+def test_round13_season_card_folds_into_performances_but_exhibitions_stay():
+    from datetime import timedelta
+    from denver_events.normalize import drop_redundant_runs
+    s = _e().start
+    run = _e(source="visitdenver", title="The Nutcracker", venue="Ellie Caulkins Opera House", start=s,
+             end=s + timedelta(days=20))
+    perfs = [_e(title="Colorado Ballet - The Nutcracker", venue="Ellie Caulkins Opera House", source_id=str(i),
+                start=s + timedelta(days=i)) for i in (1, 2, 3)]
+    out = drop_redundant_runs([run] + perfs, {"visitdenver": 0, "do303": 0})
+    assert run not in out and any(a["source"] == "visitdenver" for a in perfs[0].also_on)
+    expo = _e(source="visitdenver", title="DIVA", venue="Denver Art Museum", start=s, end=s + timedelta(days=90))
+    talks = [_e(title=t, venue="Denver Art Museum", source_id=t, start=s + timedelta(days=i))
+             for i, t in enumerate(("DIVA Member Morning", "Live Printing with Lily at DIVA", "DIVA After Dark"), 1)]
+    assert expo in drop_redundant_runs([expo] + talks, {"visitdenver": 0, "do303": 0})
+
+
+def test_round13_same_headliner_doors_vs_show_and_same_address_overlap():
+    from denver_events.normalize import is_duplicate
+    a = _e(source="westword", title="Friends on The Hill", venue="hi-dive", start=_e().start.replace(hour=20))
+    b = _e(title="Friends on The Hill + Clove + Shorts", venue="Hi-Dive")
+    assert is_duplicate(a, b)
+    c = _e(title="Mini Money Holiday Market Launchpad", venue="", address="1035 Osage St., Denver, CO")
+    d = _e(source="westword", title="Mini Money Holiday Market: Shop Gifts From Denver's Youngest Entrepreneurs",
+           venue="Mini Money", address="1035 Osage St.")
+    assert is_duplicate(c, d)

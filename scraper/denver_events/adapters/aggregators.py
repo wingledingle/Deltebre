@@ -277,6 +277,9 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
             html = ctx.http.get(ev.url, ttl=20 * 3600)
             if re.search(r'"hideEndDate"\s*:\s*true', html):
                 ev.end = None          # the organizer hides it; Eventbrite's stored end is a placeholder
+            if re.search(r'"hasDonationTicketsAvailable"\s*:\s*true', html) and not any(
+                    float(x) > 0 for x in re.findall(r'"(?:lowPrice|highPrice|price|minimumPrice)"\s*:\s*"?(\d+(?:\.\d+)?)', html)):
+                return (-2.0, -2.0)
             for o in iter_jsonld(html):
                 offers = o.get("offers")
                 offers = offers if isinstance(offers, list) else [offers] if offers else []

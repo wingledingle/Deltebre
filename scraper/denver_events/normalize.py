@@ -562,6 +562,9 @@ def is_duplicate(a: Event, b: Event) -> bool:
             len([w for w in _STOP.sub(" ", _full_norm(_strip_title_noise(a.title))).split() if len(w) > 2]) >= 3 and \
             a.lat and b.lat and a.lng and b.lng and abs(a.lat - b.lat) < 0.009 and abs(a.lng - b.lng) < 0.012:
         return True    # "Stockyards Beef Festival" at "National Western Complex" / "Stockyards Event Center"
+    if not a.all_day and not b.all_day and abs((a.start - b.start).total_seconds()) <= 600 and \
+            address_key(a.address) and address_key(a.address) == address_key(b.address) and _word_overlap(a, b):
+        return True    # "Mini Money Holiday Market Launchpad" / "Mini Money Holiday Market: Shop Gifts …", 1035 Osage
     if not venues_compatible(a, b):
         return False   # e.g. two different "Trivia Night"s on the same day
     if _same_listing_other_time(a, b) or _headliner_match(a, b):
@@ -627,7 +630,7 @@ def _headliner_match(a: Event, b: Event) -> bool:
         return False
     sa, sb = norm_title(a.title), norm_title(b.title)
     short, long_ = sorted((sa, sb), key=len)
-    return len(short) >= 4 and short != long_ and long_.startswith(short + " ")
+    return len(short) >= 4 and (short == long_ or long_.startswith(short + " "))
 
 
 def completeness(ev: Event) -> int:
@@ -748,6 +751,51 @@ def _same_title(a: Event, b: Event) -> bool:
     tb = set(_STOP.sub(" ", _full_norm(b.title)).split())
     extra = {w for w in (tb - ta) if len(w) > 2 and not w.isdigit()}
     return not extra or SequenceMatcher(None, _full_norm(a.title), _full_norm(b.title)).ratio() >= 0.9
+
+
+def _sig_words(t: str) -> set:
+    return {w for w in _STOP.sub(" ", _full_norm(_strip_title_noise(t))).split() if len(w) > 2}
+
+
+def _same_show(run_title: str, title: str) -> bool:
+    """Identical, or the same title behind a presenter: 'Colorado Ballet - The Nutcracker' / 'The Nutcracker'.
+    Not 'DIVA Member Morning' for the exhibition 'DIVA'."""
+    r, t = _full_norm(run_title), _full_norm(title)
+    if r == t:
+        return True
+    m = re.match(r"^(.{3,60}?)\s+[-–—:]\s+(.+)$", title)
+    return bool(m) and _full_norm(m.group(2)) == r
+
+
+def drop_redundant_runs(events: list[Event], priority: dict[str, int]) -> list[Event]:
+    """Visit Denver's 'The Nutcracker, Nov 28 – Dec 27' beside Do303's 'Colorado Ballet - The Nutcracker' on each
+    performance night: keep the performances (they carry real times and links), fold the season card into them."""
+    singles: dict[str, list[Event]] = {}
+    for e in events:
+        if not (e.end and e.end - e.start > timedelta(days=1)):
+            for w in _sig_words(e.title):
+                singles.setdefault(w, []).append(e)
+    out = []
+    for o in events:
+        if not (o.end and o.end - o.start > timedelta(days=1)) or priority.get(o.source, 0) > 0:
+            out.append(o)
+            continue
+        ow = _sig_words(o.title)
+        if not ow:
+            out.append(o)
+            continue
+        first = sorted(ow, key=len, reverse=True)[0]
+        matches = [e for e in singles.get(first, []) if e is not o and o.start.date() <= e.start.date() <= o.end.date()
+                   and _same_show(o.title, e.title) and venues_compatible(o, e) and e.venue and o.venue]
+        days = {e.start.date() for e in matches}
+        span_days = (o.end.date() - o.start.date()).days + 1
+        if len(days) >= min(3, span_days):
+            m = matches[0]
+            if all(a["source"] != o.source for a in m.also_on) and m.source != o.source:
+                m.also_on.append({"source": o.source, "url": o.url})
+            continue
+        out.append(o)
+    return out
 
 
 def absorb_into_ongoing(events: list[Event], priority: dict[str, int]) -> list[Event]:
