@@ -235,6 +235,9 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
     for r in results:
         s = r["source"]
         kept = kept_by_source.get(s.key, [])
+        if r["events"] and not r["error"] and out_of_area.get(s.key, 0) == len(r["events"]):
+            # every listing was outside the metro: almost certainly a misconfigured source
+            r["error"] = f"all {len(r['events'])} listings are outside the Denver metro — check the source configuration"
         if r["stale"]:
             status = "stale"
         elif r["error"]:

@@ -37,3 +37,8 @@ Scraping denver: 40 sources, 60 days -> ../data/events.db
   [ok  ] dairyblock          53 events    21.9s  
   [ok  ] denverastro         10 events    61.9s  
   [ok  ] allevents          278 events    94.6s  
+  [ok  ] do303             2871 events   746.5s  
+  [ok  ] eventbrite        4737 events   804.7s  
+
+{'raw': 11242, 'out_of_area': 1935, 'deduped': 7997, 'sources_live': 37, 'sources_seasonal': 3, 'sources_failed': [], 'sources_total': 40, 'requests': 3722, 'seconds': 805.8}
+exit=0

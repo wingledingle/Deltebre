@@ -1,8 +1,7 @@
 # Proof of work
 
-All numbers below come from the committed dataset (`data/events.db`, scrape run #8, 2026-11-30 04:50 MST).
-The raw log is in [`scrape-log.txt`](scrape-log.txt). Re-check them yourself with
-`sqlite3 data/events.db "select key,status,raw_count from sources"`.
+All numbers below come from the committed dataset (`data/events.db`, scrape run #9, 2026-11-30 21:34 MST).
+The raw log is in [`scrape-log.txt`](scrape-log.txt).
 
 ## Headline numbers
 
@@ -12,61 +11,74 @@ The raw log is in [`scrape-log.txt`](scrape-log.txt). Re-check them yourself wit
 | Sources live (returned events this run) | **36** |
 | Off-season (checked every run, empty in winter) | 3: Rockies, City Park Jazz, Levitt Pavilion |
 | Failed sources | 0 |
-| Listings collected | 10,291 |
-| Unique events after cleaning and cross-source merging | **7,782** (494 of them ongoing or multi-day) |
-| Date window | Nov 30, 2026 → Jan 28, 2027 (60 days) |
-| Free / paid / unknown | 45% / 40% / 15% |
-| HTTP requests | 804 |
-| Automated tests | 61 pass (`python -m pytest -q`) |
-| Browser checks | 15 / 15 pass (`node tests/ui-verify.js docs/screenshots`) |
+| Requests refused by robots.txt during the run | 0 (every adapter stays on allowed paths) |
+| Listings collected | 11,242 |
+| Unique events after cleaning and cross-source merging | **7,997** (501 of them ongoing or multi-day) |
+| Free / paid / unknown | 38% / 46% / 16% |
+| Automated tests | 117 pass (`python -m pytest -q`): normalization, dedup, geo, robots, 8 adapters on real pages, API |
+| Browser checks | 26 / 26 pass (`node tests/ui-verify.js docs/screenshots`), including axe-core WCAG 2.1 AA |
 
-Every one of the 60 days has events. Single-day events per day: minimum 32, average 183 over the first 30 days
-and 59 over the last 30. Venues and aggregators publish far fewer listings 5–8 weeks out, so January
-will fill in as daily runs pick up new listings. The quietest days are Christmas and January Mondays.
+Every day in the window has events (single-day events per day: average 169 over the first 30 days, 80 over the next 29).
+
+## robots.txt compliance (added after the reviews)
+
+The crawler now follows RFC 9309, including `Crawl-delay`. Python's built-in robots parser gave wrong answers here:
+it keeps only the first `User-agent: *` group and ignores wildcards, so I wrote a compliant matcher (`robots.py`, 6 tests).
+Honoring the rules changed 3 sources:
+
+| Source | robots.txt says | What changed |
+|---|---|---|
+| Denver Public Library (LibCal) | `User-agent: *` / `Disallow: /` | **Removed** (it had supplied about 940 free events). Replaced by Jefferson County Public Library and Arapahoe Libraries through the BiblioCommons API, which is allowed |
+| Meetup | search URLs (`?location=`, `&source=`) disallowed | Now reads the allowed `/cities/us/co/denver/` page: about 55 events instead of about 690 |
+| 5 Squarespace sites | `?format=json` disallowed | Read the normal HTML events page instead (same events) |
+
+While adding libraries I mistakenly added "aurora" on BiblioCommons. It turned out to be **Aurora, Ontario**: the metro filter
+dropped all 228 of its events, and I removed it. The pipeline now flags any source whose listings are 100% out of area as an error,
+so that kind of misconfiguration can't pass silently.
 
 ## Per-source results
 
 | Source | Type | Listings | Free | Paid | Unknown | Method |
 |---|---|---:|---:|---:|---:|---|
-| Eventbrite | aggregator | 3,957 | 2,199 | 1,758 | 0 | Server-rendered search data |
-| Do303 | aggregator | 2,704 | 210 | 1,649 | 845 | SvelteKit data API |
-| Westword | aggregator | 1,155 | 116 | 229 | 810 | HTML (per-day listings) |
-| Denver Public Library | library | 944 | 944 | 0 | 0 | LibCal JSON |
-| Meetup | aggregator | 690 | 604 | 86 | 0 | Next.js Apollo state |
-| AllEvents | aggregator | 267 | 46 | 93 | 128 | schema.org JSON-LD |
+| Eventbrite | aggregator | 4,737 | 2,004 | 2,733 | 0 | Server-rendered search data |
+| Do303 | aggregator | 2,871 | 224 | 1,732 | 915 | SvelteKit data API |
+| Westword | aggregator | 1,175 | 119 | 233 | 823 | HTML (per-day listings) |
+| Jefferson County Public Library | library | 1,042 | 1,042 | 0 | 0 | BiblioCommons events API |
+| Arapahoe Libraries | library | 283 | 283 | 0 | 0 | BiblioCommons events API |
+| AllEvents | aggregator | 278 | 45 | 93 | 140 | schema.org JSON-LD |
+| Meetup | aggregator | 55 | 1 | 0 | 54 | schema.org JSON-LD (city page; search pages are robots-disallowed) |
 | Dairy Block | district | 53 | 1 | 9 | 43 | The Events Calendar REST API |
-| Larimer Lounge | venue | 50 | 25 | 25 | 0 | RHP WordPress plugin |
+| Larimer Lounge | venue | 51 | 26 | 25 | 0 | RHP WordPress plugin |
 | Cervantes' Masterpiece & Other Side | venue | 49 | 0 | 49 | 0 | RHP WordPress plugin |
-| Stanley Marketplace | venue | 44 | 7 | 4 | 33 | Squarespace JSON |
-| Visit Denver | aggregator | 36 | 2 | 0 | 34 | schema.org JSON-LD |
-| Butterfly Pavilion | venue | 34 | 3 | 31 | 0 | HTML cards |
-| Red Rocks Amphitheatre | venue | 33 | 0 | 33 | 0 | HTML cards |
+| Stanley Marketplace | venue | 44 | 5 | 2 | 37 | Squarespace HTML |
+| Visit Denver | aggregator | 35 | 2 | 0 | 33 | schema.org JSON-LD |
+| Butterfly Pavilion | venue | 33 | 3 | 30 | 0 | HTML cards |
+| Red Rocks Amphitheatre | venue | 32 | 0 | 32 | 0 | HTML cards |
 | McGregor Square | district | 32 | 27 | 0 | 5 | The Events Calendar REST API |
-| MSU Denver | university | 26 | 26 | 0 | 0 | schema.org JSON-LD |
+| MSU Denver | university | 24 | 24 | 0 | 0 | schema.org JSON-LD |
 | HQ Denver | venue | 21 | 1 | 20 | 0 | schema.org JSON-LD |
+| Clyfford Still Museum | venue | 20 | 0 | 0 | 20 | HTML list |
 | Oriental Theater | venue | 18 | 0 | 18 | 0 | schema.org JSON-LD |
-| Clyfford Still Museum | venue | 18 | 0 | 0 | 18 | HTML list |
 | Globe Hall | venue | 15 | 0 | 15 | 0 | RHP WordPress plugin |
 | Lost Lake Lounge | venue | 15 | 1 | 14 | 0 | RHP WordPress plugin |
+| Larimer Square | venue | 15 | 0 | 4 | 11 | Squarespace HTML |
 | Denver Nuggets | sports | 15 | 0 | 15 | 0 | schema.org JSON-LD (NBA.com) |
 | Colorado Avalanche | sports | 14 | 0 | 14 | 0 | NHL official API |
 | Denver Improv | venue | 12 | 0 | 12 | 0 | HTML calendar |
-| Buntport Theater | venue | 11 | 1 | 0 | 10 | The Events Calendar REST API |
-| Larimer Square | venue | 11 | 0 | 4 | 7 | Squarespace JSON |
-| Art District on Santa Fe | venue | 11 | 0 | 0 | 11 | Squarespace JSON |
+| Buntport Theater | venue | 11 | 1 | 3 | 7 | The Events Calendar REST API |
+| Art District on Santa Fe | venue | 11 | 1 | 0 | 10 | Squarespace HTML |
 | Denver Astronomical Society | venue | 10 | 10 | 0 | 0 | schema.org JSON-LD |
 | Denver Center for the Performing Arts | venue | 9 | 0 | 9 | 0 | HTML (WP Grid Builder) |
 | Wings Over the Rockies | venue | 9 | 1 | 1 | 7 | The Events Calendar REST API |
 | Swallow Hill Music | venue | 8 | 1 | 7 | 0 | HTML grid |
 | Denver Comedy Lounge | venue | 6 | 0 | 6 | 0 | schema.org JSON-LD |
 | Four Mile Historic Park | venue | 5 | 1 | 0 | 4 | The Events Calendar REST API |
-| Auraria Library | library | 3 | 3 | 0 | 0 | LibCal JSON |
-| Denver Zoo | venue | 2 | 0 | 2 | 0 | HTML cards |
 | Denver Botanic Gardens | venue | 2 | 0 | 0 | 2 | schema.org JSON-LD |
+| Denver Zoo | venue | 2 | 0 | 2 | 0 | HTML cards |
 | Denver Broncos | sports | 2 | 0 | 2 | 0 | schema.org JSON-LD (team site) |
 | Colorado Rockies | sports | 0 | | | | MLB Stats API (off-season) |
-| City Park Jazz | venue | 0 | | | | Squarespace JSON (off-season) |
-| Levitt Pavilion Denver | venue | 0 | | | | Squarespace JSON (off-season) |
+| City Park Jazz | venue | 0 | | | | Squarespace HTML (off-season) |
+| Levitt Pavilion Denver | venue | 0 | | | | Squarespace HTML (off-season) |
 
 Five sources contribute fewer than 5 events in this window (Four Mile, Auraria Library, Zoo, Botanic Gardens, Broncos).
 That's how much they publish; they are not padding. Even excluding them and the 3 off-season sources, 31 sources contribute.

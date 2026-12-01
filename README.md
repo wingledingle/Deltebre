@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **39 local sources** (36 live year-round, 3 summer-only), then
+**Every free and paid event in Denver, every day**, gathered automatically from **39 local sources** (36 live, 3 summer-only), crawled politely within each site's robots.txt, then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -34,6 +34,9 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 - **Filters**: 16 categories (selecting several widens the results), time of day, neighborhood, and source. You can also full-text search titles, venues, and descriptions, and sort by time, free first, or A–Z. Every filter is kept in the URL, so any view can be shared.
 - **Ongoing & multi-day** exhibits, theatre runs, and recurring events appear in their own row, so they don't crowd the daily list.
 - **Event details**: map link, Google Calendar and `.ics` export, share, save (kept on your device), and "Listed on" provenance showing every source that carries the event.
+- **Map view** with clustered pins colored by price, and a **Near me** sort that shows distances (your location stays in the browser).
+- **Calendar feeds**: download or subscribe (`webcal://`) to your saved events, or to any filtered view, e.g. *free music this month*. Feeds update themselves.
+- **Installable** on phones (PWA).
 - **Sources page** (`?view=sources`) shows the live health of every scraper: status, listing counts, free/paid breakdown, method, and run time.
 - Dark mode, keyboard shortcuts (`/` to search, `Esc` to close), skeleton loading states, and a layout that works on phones.
 
@@ -41,14 +44,14 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 
 | Type | Sources | Method |
 |---|---|---|
-| Aggregators | Do303, Eventbrite, Meetup, Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, Next.js Apollo state, JSON-LD, HTML |
-| Libraries & universities | Denver Public Library, Auraria Library, MSU Denver | LibCal JSON, JSON-LD |
+| Aggregators | Do303, Eventbrite, Meetup, Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, JSON-LD, HTML |
+| Libraries & universities | Jefferson County Public Library, Arapahoe Libraries, MSU Denver | BiblioCommons API, JSON-LD |
 | Music venues | Red Rocks, Oriental Theater, HQ, Cervantes', Globe Hall, Larimer Lounge, Lost Lake, Swallow Hill | JSON-LD, RHP plugin HTML, HTML |
 | Comedy & theatre | Denver Center for the Performing Arts, Denver Improv, Denver Comedy Lounge, Buntport Theater | HTML, JSON-LD, The Events Calendar API |
 | Museums & attractions | Denver Zoo, Butterfly Pavilion, Clyfford Still Museum, Denver Botanic Gardens, Four Mile Historic Park, Wings Over the Rockies, Denver Astronomical Society | HTML, JSON-LD, Tribe API |
-| Districts & markets | Larimer Square, Stanley Marketplace, Art District on Santa Fe, McGregor Square, Dairy Block | Squarespace JSON, Tribe API |
+| Districts & markets | Larimer Square, Stanley Marketplace, Art District on Santa Fe, McGregor Square, Dairy Block | Squarespace HTML, Tribe API |
 | Sports (home games) | Nuggets (NBA.com), Avalanche (NHL API), Broncos (team site), Rockies (MLB Stats API, seasonal) | JSON-LD, official APIs |
-| Seasonal free concerts | City Park Jazz, Levitt Pavilion | Squarespace JSON (summer only) |
+| Seasonal free concerts | City Park Jazz, Levitt Pavilion | Squarespace HTML (summer only) |
 
 **Data quality steps** applied on every run: drop listings outside a 32 km radius of downtown (a city named in the address beats coordinates), filter non-events (gift-card sales, rentals, academic deadlines), merge duplicates across sources (title normalization, fuzzy matching on the same venue and time, and a venue check so two different "Trivia Night"s stay separate), and keep a source's previous events, marked stale, if a run fails. The CLI exits non-zero when 3 or more sources fail, so cron can alert.
 
@@ -66,14 +69,22 @@ server/app.py       FastAPI: /api/events, /api/days, /api/facets, /api/sources, 
 web/                React + TypeScript + Tailwind (Vite)
 ```
 
-**Etiquette.** The scraper identifies itself (`DenverEventsBot` in the User-Agent), throttles to 4 requests per second per host,
+**Etiquette.** The scraper identifies itself (`DenverEventsBot` in the User-Agent), **obeys robots.txt (RFC 9309) and Crawl-delay**, throttles to 4 requests per second per host,
 caches detail pages for 20 hours, and reads only public pages. Sources that block automated clients (for example ESPN and
 DU Athletics) were left out rather than worked around.
+
+## Deploy
+
+```bash
+docker build -t denver-events . && docker run -p 8000:8000 -v events-data:/data denver-events
+```
+The image ships with the current dataset, refreshes itself every 24 hours (`REFRESH_HOURS`), and reports health and data freshness at `/api/health`.
 
 ## Tests
 
 ```bash
-python -m pytest -q scraper/tests server   # 51 tests: normalization, dedup, geo, junk filter, API
+python -m pytest -q                       # 117 tests: normalization, dedup, geo, robots, adapters on real pages, API
+node tests/ui-verify.js docs/screenshots  # 26 browser checks incl. axe-core accessibility (server must be running)
 ```
 
 ## Proof of work
