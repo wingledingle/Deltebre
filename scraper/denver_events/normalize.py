@@ -185,7 +185,7 @@ _TICKET_WORDS = re.compile(
     r"(tickets?|admission|entry|cost|price[sd]?|fees?|cover|registration|register|per person|/person|adults?|"
     r"general admission|\bga\b|members?|non-?members?|students?|seniors?|kids?|children|at the door|presale|"
     r"advance|day of|door|rsvp|class|session|workshop|seat|pricing|\bper\b|each|slot|package|\bpp\b|"
-    r"\$\s?\d+(?:\.\d\d)?\s*/\s*\d+\s*min)", re.I)
+    r"^\s*/\s*\d*\s*(min|minutes?|hours?|hr|person|session|class|night|day|week|ticket|couple|family)\b)", re.I | re.M)
 _NOT_TICKET_WORDS = re.compile(
     r"(million|billion|thousand|\bk\b|raise[ds]?|goal|donat\w*|fund\w*|match\w*|grant|mimosas?|drinks?|beers?|"
     r"cocktails?|wines?|shots?|pints?|food|menu|specials?|happy hour|bottomless|brunch items?|\boff\b|discount|"

@@ -407,3 +407,8 @@ def test_do303_redirect_loop_suffix_stripped():
 def test_exchange_fee_in_next_sentence_does_not_replace_ticket_price():
     from denver_events.normalize import price_evidence
     assert price_evidence("Plan-Ahead Pricing: $19–$45. Date exchanges are possible with a $5 fee.") == ("paid", (19.0, 45.0))
+
+
+def test_price_per_time_slot_counts():
+    from denver_events.normalize import price_evidence
+    assert price_evidence("Studio address (80211). $150 / 5 min chat with Santa + buffer") == ("paid", (150.0, 150.0))

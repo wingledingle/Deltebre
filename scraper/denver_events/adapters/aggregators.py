@@ -295,7 +295,7 @@ def _detail_price_pass(ctx: Ctx, src: Source, events: list) -> None:
             t.decompose()
         text = (adm.group(1) + ". " if adm else "") + page.get_text(" ", strip=True)[:6000]
         if need_time:   # "Hours: 9 a.m. – 3 p.m." / "Time: 10:00 AM - 2:00 PM"
-            tm = re.search(r"\b(?:hours?|time|when|showtimes?|starts?)\s*:?\s*(?:[A-Za-z]+,?\s+){0,4}?"
+            tm = re.search(r"\b(?:hours?|time|when|showtimes?|starts?)\s*:\s*[^.\n$]{0,60}?"
                            r"(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?)(?:\s*(?:–|—|-|to)\s*(\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?))?",
                            text, re.I)
             if tm:
