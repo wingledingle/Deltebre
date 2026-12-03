@@ -1,11 +1,13 @@
 import {
   Baby, Briefcase, Clapperboard, Drama, GraduationCap, HeartPulse, Laugh, type LucideIcon, Moon, Music2,
-  Palette, PartyPopper, Snowflake, Sparkles, Store, Trees, Trophy, Users, UtensilsCrossed,
+  Palette, PartyPopper, Rocket, Skull, Snowflake, Sparkles, Store, Trees, Trophy, Users, UtensilsCrossed,
 } from "lucide-react";
 
 export interface CatMeta { icon: LucideIcon; hue: string; gradient: string }
 
 export const CATEGORY_META: Record<string, CatMeta> = {
+  "Fandom & Cons": { icon: Rocket, hue: "text-fuchsia-700 dark:text-fuchsia-300", gradient: "from-fuchsia-500 to-cyan-500" },
+  "Scenes & Subcultures": { icon: Skull, hue: "text-zinc-700 dark:text-zinc-300", gradient: "from-zinc-700 to-purple-800" },
   Music: { icon: Music2, hue: "text-violet-700 dark:text-violet-300", gradient: "from-violet-500 to-fuchsia-500" },
   Comedy: { icon: Laugh, hue: "text-amber-700 dark:text-amber-300", gradient: "from-amber-400 to-orange-500" },
   "Theatre & Dance": { icon: Drama, hue: "text-rose-700 dark:text-rose-300", gradient: "from-rose-500 to-pink-500" },

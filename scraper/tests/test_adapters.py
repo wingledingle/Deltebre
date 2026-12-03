@@ -102,3 +102,23 @@ def test_library_held_at_regex_is_case_insensitive_on_the_verb():
     from denver_events.adapters import platforms
     src = open(platforms.__file__).read()
     assert "(?i:held|meets?" in src
+
+
+# ---- conventions (12-month horizon)
+def test_convention_center_cards():
+    from denver_events.adapters import conventions
+    evs = check_events(list(conventions.convention_center(
+        ctx({"denverconvention.com/events/p": "conventioncenter_empty.html", "denverconvention.com": "conventioncenter.html"},
+            days=365), src("conventioncenter"))), 5)
+    multi = [e for e in evs if e.end]
+    assert multi and all(e.end > e.start for e in multi)
+    assert all(e.address.startswith("700 14th St") for e in evs)
+
+
+def test_milehicon_dates_and_ndk_past_con():
+    from denver_events.adapters import conventions
+    evs = list(conventions.milehicon(ctx({"hotel-location": "milehicon.html", "milehicon.org": "milehicon.html"}, days=365),
+                                     src("milehicon")))
+    assert len(evs) == 1 and evs[0].start.month == 10 and evs[0].end.day == 24 and evs[0].title.startswith("MileHiCon")
+    ndk = list(conventions.nandesukan(ctx({"ndkdenver": "nandesukan.html"}), src("nandesukan")))
+    assert ndk and ndk[0].title.startswith("Nan Desu Kan") and ndk[0].start.month == 9

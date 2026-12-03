@@ -142,6 +142,23 @@ DENVER: list[Source] = [
     S("rockies", "Colorado Rockies", "https://www.mlb.com/rockies/schedule", "mlb", "MLB Stats API", "sports",
       config={"team": 115}, default_free=False, seasonal=True),
 
+    # ------------------------------------------------------------------ conventions & fandom (12-month horizon)
+    S("conventioncenter", "Colorado Convention Center", "https://denverconvention.com/events", "convention_center",
+      "HTML cards (paginated)", "convention", config={"horizon_days": 365},
+      default_venue="Colorado Convention Center",
+      default_address="700 14th St, Denver, CO 80202"),
+    S("fanexpo", "FAN EXPO Denver", "https://fanexpohq.com/fanexpodenver/", "jsonld", "schema.org JSON-LD", "convention",
+      config={"urls": ["https://fanexpohq.com/fanexpodenver/"], "horizon_days": 365},
+      default_free=False, default_categories=["Fandom & Cons"], default_venue="Colorado Convention Center",
+      default_address="700 14th St, Denver, CO 80202"),
+    S("milehicon", "MileHiCon (sci-fi & fantasy)", "https://milehicon.org/", "milehicon", "HTML text", "convention",
+      config={"horizon_days": 365, "hotel_url": "https://milehicon.org/home/about-milehicon/hotel-location/"},
+      default_free=False, default_categories=["Fandom & Cons"]),
+    S("nandesukan", "Nan Desu Kan (anime)", "https://ndkdenver.org/", "nandesukan", "HTML text", "convention",
+      config={"horizon_days": 365}, default_free=False, default_categories=["Fandom & Cons"], seasonal=True,
+      default_venue="Gaylord Rockies Resort & Convention Center",
+      default_address="6700 N Gaylord Rockies Blvd, Aurora, CO 80019"),
+
     # ------------------------------------------------------------------ seasonal (summer) free concert series
     S("cityparkjazz", "City Park Jazz", "https://cityparkjazz.org", "squarespace", "Squarespace HTML",
       config={"paths": [f"/{datetime.now().year}-concert-calendar"]}, default_free=True, default_categories=["Music"],

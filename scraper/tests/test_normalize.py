@@ -693,3 +693,32 @@ def test_round13_same_headliner_doors_vs_show_and_same_address_overlap():
     d = _e(source="westword", title="Mini Money Holiday Market: Shop Gifts From Denver's Youngest Entrepreneurs",
            venue="Mini Money", address="1035 Osage St.")
     assert is_duplicate(c, d)
+
+
+# ---- conventions & subcultures
+def test_fandom_and_scene_categories():
+    from denver_events.normalize import classify_categories
+    from denver_events.models import Source
+    s = Source("x", "X", "", "x", "x")
+    for title, cat in [("Anime Cosplay Meetup", "Fandom & Cons"), ("MileHiCon 59", "Fandom & Cons"),
+                       ("Dungeons & Dragons Newbie Night", "Fandom & Cons"), ("Goth Night", "Scenes & Subcultures"),
+                       ("Drag Queen Bingo", "Scenes & Subcultures"), ("Decibel Metal & Beer Fest", "Scenes & Subcultures")]:
+        e = _e(title=title)
+        classify_categories(e, s)
+        assert cat in e.categories, (title, e.categories)
+    e = _e(title="Career Education Convention")
+    classify_categories(e, s)
+    assert "Fandom & Cons" not in e.categories
+
+
+def test_adapter_category_names_are_kept():
+    from denver_events.normalize import classify_categories
+    from denver_events.models import Source
+    e = _e(title="NACUA 2027 Annual Meeting", categories=["Tech & Business"])
+    classify_categories(e, Source("x", "X", "", "x", "x"))
+    assert "Tech & Business" in e.categories
+
+
+def test_address_stops_after_state_zip():
+    from denver_events.normalize import clean_address
+    assert clean_address("700 14th St, Denver, CO 80202, United States, Denver CO") == "700 14th St, Denver, CO 80202"

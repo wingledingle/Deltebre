@@ -142,6 +142,10 @@ def clean_address(s: str) -> str:
             out.append(p)
     if len(out) >= 2 and out[-1].upper() in ("CO", "COLORADO") and re.search(r"\b(CO|Colorado)\b", out[-2], re.I):
         out.pop()
+    for i, p in enumerate(out):       # "…, CO 80202, United States, Denver CO": nothing useful after state + ZIP
+        if re.fullmatch(r"(?:CO|Colorado)\s+\d{5}(?:-\d{4})?", p, re.I):
+            out = out[: i + 1]
+            break
     return ", ".join(out)
 
 
@@ -326,6 +330,18 @@ def classify_price(ev: Event, src: Source) -> None:
 # --------------------------------------------------------------------------- categories
 
 CATEGORIES: list[tuple[str, str]] = [
+    ("Fandom & Cons", r"\b(anime|manga|cosplay|otaku|comic[- ]?con|comics?\b|graphic novels?|fan ?expo|fan ?con|fandom|"
+                      r"sci-?fi|science fiction|speculative fiction|fantasy|star wars|star trek|doctor who|harry potter|"
+                      r"tolkien|lord of the rings|pok[eé]mon|dungeons|d ?& ?d\b|tabletop|board ?games?|ttrpg|rpg\b|"
+                      r"warhammer|magic: the gathering|\bmtg\b|retro gam\w*|video ?games?|esports|arcade|pinball|"
+                      r"lan party|\w+con\s+\d+|nan desu kan|milehicon|furr(y|ies)\b|furcon|"
+                      r"steampunk|renaissance (faire|festival)|ren ?faire|larp|cyberpunk|geek|nerd|kaiju|k-?pop|j-?pop|"
+                      r"vtuber|ghibli|gundam|horror (con|fest|film fest)|sideshow)"),
+    ("Scenes & Subcultures", r"\b(goth(ic)?\b|darkwave|post-?punk|punk|emo\b|emo nite|metal(?! shop)\b|metalcore|"
+                             r"hardcore|deathcore|doom|drag (queen|king|show|brunch|bingo|race)|\bdrag\b|burlesque|"
+                             r"cabaret|kink|fetish|leather|bdsm|witch\w*|pagan|occult|tarot|oracle|tattoo|rockabilly|"
+                             r"psychobilly|swing dance|\bska\b|rave\b|queer|lgbtq\+?|pride\b|skate|lowrider|"
+                             r"car meet|vinyl|record fair|zine)"),
     ("Music", r"\b(concert|live music|band\b|dj\b|djs|symphony|orchestra|jazz|blues|bluegrass|hip[- ]hop|rap\b|rock\b|punk|"
               r"metal|edm|techno|house music|singer|songwriter|acoustic|choir|chorale|tour\b|album|open mic|karaoke|"
               r"music|quartet|ensemble|opera|recital|rave|bass\b|dubstep|funk|soul|reggae|country|folk|indie)"),
@@ -358,6 +374,7 @@ CATEGORIES: list[tuple[str, str]] = [
     ("Wellness", r"\b(meditation|wellness|mindful|healing|sound bath|breathwork|mental health|reiki)"),
 ]
 _CAT_RES = [(name, re.compile(rx, re.I)) for name, rx in CATEGORIES]
+_CAT_NAMES = {name for name, _ in CATEGORIES} | {"Holiday", "Tech & Business", "Wellness", "Other"}
 
 # map raw source categories to ours
 CAT_ALIASES = {
@@ -376,7 +393,7 @@ CAT_ALIASES = {
 def classify_categories(ev: Event, src: Source) -> None:
     cats: list[str] = []
     for raw in ev.categories + ev.tags:
-        mapped = CAT_ALIASES.get(str(raw).strip().lower())
+        mapped = CAT_ALIASES.get(str(raw).strip().lower()) or (raw if raw in _CAT_NAMES else None)
         if mapped and mapped not in cats:
             cats.append(mapped)
     title_hay = f"{ev.title} {ev.venue}"
