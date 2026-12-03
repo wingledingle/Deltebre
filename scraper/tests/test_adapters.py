@@ -122,3 +122,8 @@ def test_milehicon_dates_and_ndk_past_con():
     assert len(evs) == 1 and evs[0].start.month == 10 and evs[0].end.day == 24 and evs[0].title.startswith("MileHiCon")
     ndk = list(conventions.nandesukan(ctx({"ndkdenver": "nandesukan.html"}), src("nandesukan")))
     assert ndk and ndk[0].title.startswith("Nan Desu Kan") and ndk[0].start.month == 9
+
+
+def test_denfur_jsonld():
+    evs = check_events(list(base.jsonld(ctx({"denfur.org": "denfur.html"}, days=365), src("denfur"))), 1)
+    assert evs[0].start.year == 2027 and evs[0].start.month == 9 and "Sheraton" in evs[0].venue

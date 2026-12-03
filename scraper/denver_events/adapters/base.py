@@ -201,6 +201,8 @@ def _jsonld_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
                 if href:
                     from urllib.parse import urljoin
                     ev.url = urljoin(u, href)
+            if ev and not ev.url:
+                ev.url = u                   # the event's own page carries no url of its own
             if ev and (ev.url, ev.start) not in seen:
                 seen.add((ev.url, ev.start))
                 yield ev

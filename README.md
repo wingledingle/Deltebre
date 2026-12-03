@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **39 local sources** (36 live, 3 summer-only), crawled politely within each site's robots.txt, then
+**Every free and paid event in Denver, every day**, gathered automatically from **44 local sources** (40 live, 4 seasonal), crawled politely within each site's robots.txt, then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -52,6 +52,20 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 | Districts & markets | Larimer Square, Stanley Marketplace, Art District on Santa Fe, McGregor Square, Dairy Block | Squarespace HTML, Tribe API |
 | Sports (home games) | Nuggets (NBA.com), Avalanche (NHL API), Broncos (team site), Rockies (MLB Stats API, seasonal) | JSON-LD, official APIs |
 | Seasonal free concerts | City Park Jazz, Levitt Pavilion | Squarespace HTML (summer only) |
+
+**Conventions & subcultures.** Five long-lead sources look **12 months ahead** instead of 60 days:
+- The Colorado Convention Center calendar: expos, trade shows and Bellco Theatre shows.
+- FAN EXPO Denver (comics and pop culture).
+- MileHiCon (sci-fi and fantasy).
+- DenFur (furry).
+- Nan Desu Kan (anime). It's seasonal: it reappears when the next con's dates are posted.
+
+Two categories, **Fandom & Cons** (anime, cosplay, sci-fi and fantasy, comics, tabletop and video games, furry, LARP, steampunk) and **Scenes & Subcultures** (goth, punk, emo, metal, drag, burlesque, kink, witchy and occult, tattoo, rave, queer), tag matching events from every source.
+
+Sites I checked but didn't add:
+- animecons.com, fancons.com, Repticon and StarFest return 403 to bots.
+- The Mile High Horror Film Festival's robots.txt disallows crawling.
+- The Colorado Renaissance Festival is in Larkspur, outside the metro radius.
 
 **Data quality steps** applied on every run: drop listings outside a 32 km radius of downtown (a city named in the address beats coordinates), filter non-events (gift-card sales, rentals, academic deadlines), merge duplicates across sources (title normalization, fuzzy matching on the same venue and time, and a venue check so two different "Trivia Night"s stay separate), and keep a source's previous events, marked stale, if a run fails. The CLI exits non-zero when 3 or more sources fail, so cron can alert.
 
