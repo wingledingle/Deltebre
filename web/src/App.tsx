@@ -1,4 +1,4 @@
-import { CalendarHeart, CalendarPlus, Database, Heart, LayoutGrid, Link2, Map as MapIcon, Moon, Navigation, Search, Sparkles, Sun, X } from "lucide-react";
+import { CalendarHeart, CalendarPlus, Database, Flame, Heart, LayoutGrid, Link2, Map as MapIcon, Moon, Navigation, Search, Sparkles, Sun, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { api, type DayCount, type EventItem, type Facets, type Query } from "./api";
@@ -8,13 +8,14 @@ import { EventDrawer } from "./components/EventDrawer";
 const MapView = lazy(() => import("./components/MapView").then((m) => ({ default: m.MapView })));
 import { FilterBar } from "./components/Filters";
 import { SourcesPage } from "./components/SourcesPage";
+import { ScenesPage } from "./components/ScenesPage";
 import { addDaysIso, denverToday, fmtLongDay, relDayLabel, timeBucket } from "./lib/format";
 import { useAsync, useDebounced, useFavorites, useTheme, useUrlState } from "./lib/hooks";
 
 const TODAY = denverToday();   // initial value only; see useToday() for the live one
 const DEFAULTS = {
   view: "events", from: "", to: "", price: "all", category: [] as string[], source: [] as string[], q: "",
-  neighborhood: "", time_of_day: "", sort: "time", event: "", layout: "list",
+  neighborhood: "", time_of_day: "", sort: "time", event: "", layout: "list", scene: [] as string[],
 };
 const PAGE = 48;
 const BUCKETS = ["Morning", "Afternoon", "Evening", "Late night", "Time not listed"] as const;
@@ -57,7 +58,7 @@ export default function App() {
   }, []);
   useEffect(() => { if (q !== state.q) setState({ q }, true); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSearch(state.q); }, [state.q]);
-  useEffect(() => setShown(PAGE), [state.from, state.to, state.price, state.category, state.source, state.q, state.neighborhood, state.time_of_day, state.sort]);
+  useEffect(() => setShown(PAGE), [state.from, state.to, state.price, state.category, state.source, state.q, state.neighborhood, state.time_of_day, state.sort, state.scene]);
 
   // keyboard: "/" focuses search
   useEffect(() => {
@@ -76,11 +77,11 @@ export default function App() {
   const query: Query = {
     from, to, price: state.price as Query["price"],
     category: state.category, source: state.source, q: state.q, neighborhood: state.neighborhood,
-    time_of_day: state.time_of_day, sort: state.sort,
+    time_of_day: state.time_of_day, sort: state.sort, scene: state.scene,
   };
   const key = JSON.stringify(query);
   const events = useAsync((s) => api.events(query, s), [key]);
-  const countsKey = JSON.stringify([query.price, query.category, query.source, query.q, query.neighborhood, query.time_of_day, TODAY]);
+  const countsKey = JSON.stringify([query.price, query.category, query.source, query.q, query.neighborhood, query.time_of_day, query.scene, TODAY]);
   const days = useAsync((s) => api.days(query, TODAY, addDaysIso(TODAY, 75), s), [countsKey]);
   const counts = useMemo(() => Object.fromEntries((days.data?.days || []).map((d) => [d.day, d])) as Record<string, DayCount>, [days.data]);
 
@@ -110,6 +111,12 @@ export default function App() {
     else setState({ event: "" }, true);
   }, [setState]);
   useEffect(() => { if (!state.event) pushedRef.current = false; }, [state.event]);
+  const [sceneNames, setSceneNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!state.scene.length || Object.keys(sceneNames).length) return;
+    api.scenes().then((d) => setSceneNames(Object.fromEntries(d.scenes.map((x) => [x.key, x.label])))).catch(() => {});
+  }, [state.scene.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sceneLabel = (k: string) => sceneNames[k] || k.replace(/_/g, " ");
   const srcNames = useMemo(() => Object.fromEntries((facets?.sources || []).map((s) => [s.key, s.name])), [facets]);
   const sourceName = useCallback((k: string) => srcNames[k] || k, [srcNames]);
 
@@ -218,6 +225,7 @@ export default function App() {
             {[
               { v: "events", label: "Events", icon: CalendarHeart },
               { v: "saved", label: "Saved", icon: Heart, badge: upcomingSaved.length },
+              { v: "scenes", label: "Scenes", icon: Flame },
               { v: "sources", label: "Sources", icon: Database },
             ].map((n) => (
               <button
@@ -242,6 +250,9 @@ export default function App() {
       </header>
 
       {state.view === "sources" && <SourcesPage />}
+      {state.view === "scenes" && (
+        <ScenesPage onPick={(k) => { setState({ view: "events", scene: [k], from: TODAY, to: addDaysIso(TODAY, 59) }); scrollTo(0, 0); }} />
+      )}
 
       {state.view === "saved" && (
         <main className="mx-auto max-w-7xl px-4 pb-24 pt-8">
@@ -292,6 +303,18 @@ export default function App() {
             <DateStrip today={TODAY} from={query.from} to={query.to} counts={counts} maxDay={facets?.range.max}
               onChange={(from, to) => setState({ from, to })} />
             <FilterBar query={query} facets={facets} onChange={(p) => setState(p as Partial<typeof DEFAULTS>)} />
+            {state.scene.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-stone-500 dark:text-stone-400">Scene:</span>
+                {state.scene.map((k) => (
+                  <button key={k} className="chip chip-on" onClick={() => setState({ scene: state.scene.filter((x) => x !== k) })}
+                    aria-label={`Remove scene filter ${sceneLabel(k)}`}>
+                    <Flame size={14} /> {sceneLabel(k)} <X size={13} />
+                  </button>
+                ))}
+                <button className="text-sm font-semibold text-brand-700 underline dark:text-brand-400" onClick={() => setState({ view: "scenes" })}>All scenes</button>
+              </div>
+            )}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 sm:mt-5 sm:gap-3">
@@ -382,7 +405,7 @@ export default function App() {
               <Empty
                 title="No events match"
                 body={query.price === "free" ? "No free events for these filters — try another day or category." : "Try a different day, or clear a filter."}
-                action={() => setState({ category: [], source: [], neighborhood: "", time_of_day: "", price: "all", q: "" })}
+                action={() => setState({ category: [], source: [], neighborhood: "", time_of_day: "", price: "all", q: "", scene: [] })}
                 actionLabel="Clear filters"
               />
             )}
@@ -453,6 +476,7 @@ function feedUrl(q: Query) {
   if (q.price !== "all") p.set("price", q.price);
   q.category.forEach((c) => p.append("category", c));
   q.source.forEach((c) => p.append("source", c));
+  q.scene.forEach((c) => p.append("scene", c));
   if (q.q) p.set("q", q.q);
   if (q.neighborhood) p.set("neighborhood", q.neighborhood);
   if (q.time_of_day) p.set("time_of_day", q.time_of_day);
@@ -476,5 +500,5 @@ function CalendarActions({ ids }: { ids: string[] }) {
 }
 
 function hasFilter(q: Query) {
-  return q.price !== "all" || q.category.length > 0 || q.source.length > 0 || !!q.q || !!q.neighborhood || !!q.time_of_day;
+  return q.price !== "all" || q.category.length > 0 || q.scene.length > 0 || q.source.length > 0 || !!q.q || !!q.neighborhood || !!q.time_of_day;
 }

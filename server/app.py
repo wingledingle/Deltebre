@@ -80,8 +80,11 @@ TIME_RANGES = {"morning": [("05", "11")], "afternoon": [("12", "16")], "evening"
 
 
 def _filters(price: str, category: list[str], source: list[str], q: str, neighborhood: str, venue: str,
-             time_of_day: str = ""):
+             time_of_day: str = "", scene: list[str] = ()):
     where, args = [], []
+    if scene:      # any of the selected subcultures
+        where.append(f"id IN (SELECT id FROM event_scenes WHERE scene IN ({','.join('?' * len(scene))}))")
+        args += list(scene)
     if price in ("free", "paid", "unknown"):
         where.append("price_type = ?")
         args.append(price)
@@ -124,7 +127,7 @@ def _parse_day(s: Optional[str], default: date) -> date:
 def events(
     start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to"),
     price: str = "all", category: list[str] = Query(default=[]), source: list[str] = Query(default=[]),
-    q: str = "", neighborhood: str = "", venue: str = "", time_of_day: str = "",
+    q: str = "", neighborhood: str = "", venue: str = "", time_of_day: str = "", scene: list[str] = Query(default=[]),
     sort: str = "time", limit: int = Query(5000, ge=1, le=10000), offset: int = Query(0, ge=0), ids: list[str] = Query(default=[]),
 ):
     if ids:   # refresh specific events (e.g. a viewer's saved list)
@@ -137,7 +140,7 @@ def events(
     d1 = _parse_day(end, d0)
     if d1 < d0:
         d1 = d0
-    where, args = _filters(price, category, source, q, neighborhood, venue, time_of_day)
+    where, args = _filters(price, category, source, q, neighborhood, venue, time_of_day, scene)
     # single-day events in range, plus multi-day/ongoing events overlapping the range
     span = ("((ongoing = 0 AND day BETWEEN ? AND ?) OR "
             "(ongoing = 1 AND day <= ? AND COALESCE(substr(end,1,10), day) >= ?))")
@@ -164,12 +167,12 @@ def events(
 @app.get("/api/days")
 def days(start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to"),
          price: str = "all", category: list[str] = Query(default=[]), source: list[str] = Query(default=[]),
-         q: str = "", neighborhood: str = "", time_of_day: str = ""):
+         q: str = "", neighborhood: str = "", time_of_day: str = "", scene: list[str] = Query(default=[])):
     """Per-day counts (single-day events only) for the calendar heatmap."""
     today = datetime.now(TZ).date()
     d0 = _parse_day(start, today)
     d1 = _parse_day(end, d0 + timedelta(days=41))
-    where, args = _filters(price, category, source, q, neighborhood, "", time_of_day)
+    where, args = _filters(price, category, source, q, neighborhood, "", time_of_day, scene)
     where = ["ongoing = 0", "day BETWEEN ? AND ?"] + where
     args = [d0.isoformat(), d1.isoformat()] + args
     if d0 <= today:   # same "already ended" cutoff as /api/events so the strip matches the list
@@ -202,6 +205,46 @@ def facets():
         "sources_live": sum(1 for r in srcs if r["status"] in ("ok", "stale")),
         "range": {"min": rng[0], "max": rng[1]},
     }
+
+
+import sys as _sys
+_sys.path.insert(0, str(ROOT / "scraper"))
+from denver_events.scenes import SCENES  # noqa: E402
+
+SCENE_LABELS = {s.key: s.label for s in SCENES}
+
+
+@app.get("/api/scenes")
+def scenes():
+    """Coverage report: every Denver subculture, how many upcoming events the sources reach for it, and the gaps."""
+    today = datetime.now(TZ).date().isoformat()
+    with db() as con:
+        has = con.execute("SELECT 1 FROM sqlite_master WHERE name = 'event_scenes'").fetchone()
+        stats: dict[str, dict] = {}
+        if has:
+            for r in con.execute(
+                    "SELECT es.scene, COUNT(*) n, MIN(CASE WHEN e.ongoing = 0 THEN e.day END) next_day, "
+                    "COUNT(DISTINCT e.venue) venues, COUNT(DISTINCT e.source) sources "
+                    "FROM event_scenes es JOIN events e USING (id) "
+                    "WHERE e.day >= ? OR COALESCE(e.end, '') >= ? GROUP BY es.scene", (today, today)):
+                stats[r["scene"]] = dict(r)
+            samples: dict[str, list[str]] = {}
+            for r in con.execute(
+                    "SELECT es.scene, e.title FROM event_scenes es JOIN events e USING (id) WHERE e.day >= ? "
+                    "ORDER BY e.start", (today,)):
+                lst = samples.setdefault(r["scene"], [])
+                if len(lst) < 3 and r["title"] not in lst:
+                    lst.append(r["title"])
+    out = []
+    for sc in SCENES:
+        st = stats.get(sc.key, {})
+        n = st.get("n", 0)
+        out.append({"key": sc.key, "label": sc.label, "group": sc.group, "count": n,
+                    "next_day": st.get("next_day"), "venues": st.get("venues", 0), "sources": st.get("sources", 0),
+                    "samples": samples.get(sc.key, []) if has else [],
+                    "status": "gap" if n == 0 else "thin" if n < 5 else "covered"})
+    return {"scenes": out, "tagged": bool(has),
+            "summary": {k: sum(1 for x in out if x["status"] == k) for k in ("covered", "thin", "gap")}}
 
 
 @app.get("/api/sources")
@@ -292,7 +335,7 @@ FEED_MAX = 1500
 def calendar_feed(
     ids: list[str] = Query(default=[]), price: str = "all", category: list[str] = Query(default=[]),
     source: list[str] = Query(default=[]), q: str = "", neighborhood: str = "", time_of_day: str = "",
-    days: int = Query(14, ge=1, le=60), name: str = "",
+    scene: list[str] = Query(default=[]), days: int = Query(14, ge=1, le=60), name: str = "",
 ):
     """A subscribable calendar: either specific events (a viewer's saved list) or any filtered view.
     Calendar apps re-fetch the same URL, so the feed stays current as listings change."""
@@ -303,7 +346,7 @@ def calendar_feed(
             title = name or "My saved Denver events"
         else:
             today = datetime.now(TZ).date()
-            where, args = _filters(price, category, source, q, neighborhood, "", time_of_day)
+            where, args = _filters(price, category, source, q, neighborhood, "", time_of_day, scene)
             where = ["ongoing = 0", "day BETWEEN ? AND ?"] + where
             args = [today.isoformat(), (today + timedelta(days=days)).isoformat()] + args
             rows = con.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY start LIMIT {FEED_MAX + 1}",
@@ -311,7 +354,8 @@ def calendar_feed(
             if len(rows) > FEED_MAX:
                 raise HTTPException(413, f"This view has more than {FEED_MAX} events in the next {days} days — "
                                          "add a filter (price, category, neighborhood…) or a shorter range.")
-            bits = [x for x in (("Free" if price == "free" else "Paid" if price == "paid" else ""), *category, q) if x]
+            bits = [x for x in (("Free" if price == "free" else "Paid" if price == "paid" else ""), *category,
+                                *(SCENE_LABELS.get(k, k) for k in scene), q) if x]
             title = name or ("Denver events" + (f" – {', '.join(bits)}" if bits else ""))
     return Response(ics_calendar([row_to_event(r) for r in rows], re.sub(r"[\x00-\x1f]", " ", title)[:80]), media_type="text/calendar",
                     headers={"Content-Disposition": 'inline; filename="denver-events.ics"', "Cache-Control": "max-age=1800"})

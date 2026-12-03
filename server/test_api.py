@@ -38,6 +38,8 @@ def client(tmp_path, monkeypatch):
         row("f", "100% Fun_Run", D1, 9, ("Outdoors & Fitness",), "free"),
     ])
     con.execute("INSERT INTO sources (key, name, kind, kept_count, status) VALUES ('src', 'Src', 'venue', 6, 'ok')")
+    from denver_events.scenes import rebuild
+    rebuild(con)
     con.commit()
     con.close()
     monkeypatch.setenv("EVENTS_DB", str(db))
@@ -184,3 +186,17 @@ def test_refresher_survives_errors(client, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         r._loop()
     assert calls["n"] == 1 and "scrape exploded" in r.last_error
+
+
+def test_scene_filter_and_report(client):
+    assert ids(client.get(f"/api/events?from={D1}&to={D1}&scene=jazz")) == ["a"]
+    assert ids(client.get(f"/api/events?from={D1}&to={D1}&scene=jazz&scene=comedy")) == ["a", "b"]
+    assert client.get(f"/api/days?from={D1}&to={D1}&scene=ceramics").json()["days"][0]["n"] == 1
+    j = client.get("/api/scenes").json()
+    assert j["tagged"] and len(j["scenes"]) == 77
+    by = {s["key"]: s for s in j["scenes"]}
+    assert by["jazz"]["count"] == 1 and by["jazz"]["samples"] == ["Jazz Night"]
+    assert by["furry"]["status"] == "gap" and by["ceramics"]["status"] == "thin"
+    assert j["summary"]["gap"] + j["summary"]["thin"] + j["summary"]["covered"] == 77
+    feed = client.get("/api/calendar.ics?scene=comedy")
+    assert "Stand-up Hour" in feed.text and "Jazz Night" not in feed.text

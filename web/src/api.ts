@@ -57,7 +57,14 @@ export interface SourcesResponse {
 
 export interface Query {
   from: string; to: string; price: "all" | PriceType; category: string[]; source: string[]; q: string;
-  neighborhood: string; time_of_day: string; sort: string;
+  neighborhood: string; time_of_day: string; sort: string; scene: string[];
+}
+export interface SceneRow {
+  key: string; label: string; group: string; count: number; next_day: string | null; venues: number; sources: number;
+  samples: string[]; status: "covered" | "thin" | "gap";
+}
+export interface ScenesResponse {
+  scenes: SceneRow[]; tagged: boolean; summary: { covered: number; thin: number; gap: number };
 }
 
 function qs(params: Record<string, string | string[] | undefined>) {
@@ -79,9 +86,10 @@ export const api = {
   events: (q: Query, signal?: AbortSignal) =>
     get<EventsResponse>(`/api/events?${qs({ ...q, price: q.price === "all" ? undefined : q.price })}`, signal),
   byIds: (ids: string[]) => get<{ events: EventItem[] }>(`/api/events?${qs({ ids })}`),
-  days: (q: Pick<Query, "price" | "category" | "source" | "q" | "neighborhood" | "time_of_day">, from: string, to: string,
+  days: (q: Pick<Query, "price" | "category" | "source" | "q" | "neighborhood" | "time_of_day" | "scene">, from: string, to: string,
     signal?: AbortSignal) =>
     get<{ days: DayCount[] }>(`/api/days?${qs({ ...q, from, to, price: q.price === "all" ? undefined : q.price })}`, signal),
   facets: () => get<Facets>("/api/facets"),
   sources: () => get<SourcesResponse>("/api/sources"),
+  scenes: () => get<ScenesResponse>("/api/scenes"),
 };

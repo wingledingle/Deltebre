@@ -350,6 +350,8 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
                      json.dumps(ev.categories), json.dumps(ev.tags), ev.age_restriction, json.dumps(ev.also_on),
                      int(ongoing), run_id))
     con.executemany(f"INSERT OR REPLACE INTO events VALUES ({','.join('?' * 28)})", rows)
+    from .scenes import rebuild as rebuild_scenes
+    rebuild_scenes(con)                      # subculture tags for the Scenes coverage report
     ok = 0
     failed = []
     for r in results:
