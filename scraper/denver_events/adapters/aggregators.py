@@ -211,13 +211,19 @@ def eventbrite(ctx: Ctx, src: Source) -> Iterator[Event]:
     while d <= ctx.end.date():
         weeks.append((d, min(d + timedelta(days=6), ctx.end.date())))
         d += timedelta(days=7)
+    if src.config.get("keywords_only"):
+        weeks = []
     jobs = [(facet, free, w) for facet, free in (("free--events", True), ("paid--events", False)) for w in weeks]
+    # Keyword searches reach niche events the date-faceted crawl ranks too low to see ("backrooms rave", "larp").
+    jobs += [(kw, None, (None, None)) for kw in src.config.get("keywords", [])]
     found: list[Event] = []
     for facet, free, (w0, w1) in jobs:
-        for page in range(1, src.config.get("max_pages_per_week", 12) + 1):
+        max_pages = src.config.get("max_pages_per_week", 12) if w0 else src.config.get("keyword_pages", 2)
+        for page in range(1, max_pages + 1):
+            url = (f"https://www.eventbrite.com/d/{city}/{facet}/?start_date={w0}&end_date={w1}&page={page}" if w0 else
+                   f"https://www.eventbrite.com/d/{city}/{facet}/?page={page}")
             try:
-                data = _eb_server_data(ctx.http.get(
-                    f"https://www.eventbrite.com/d/{city}/{facet}/?start_date={w0}&end_date={w1}&page={page}"))
+                data = _eb_server_data(ctx.http.get(url, ttl=0 if w0 else 12 * 3600))
             except Exception as e:  # noqa: BLE001
                 ctx.warn(f"eventbrite {facet} {w0} p{page}: {e}")
                 break

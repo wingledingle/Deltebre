@@ -127,3 +127,36 @@ def test_milehicon_dates_and_ndk_past_con():
 def test_denfur_jsonld():
     evs = check_events(list(base.jsonld(ctx({"denfur.org": "denfur.html"}, days=365), src("denfur"))), 1)
     assert evs[0].start.year == 2027 and evs[0].start.month == 9 and "Sheraton" in evs[0].venue
+
+
+def test_nineteenhz_table():
+    from denver_events.adapters import underground
+    evs = check_events(list(underground.nineteenhz(ctx({"19hz.info": "nineteenhz.html"}, start=datetime(2026, 12, 1, tzinfo=TZ)),
+                                                   src("nineteenhz"))), 20)
+    assert not any("private event" in e.title.lower() for e in evs)
+    hitech = next(e for e in evs if "Techquavious" in e.title)
+    assert hitech.venue == "Larimer Lounge" and "house" in hitech.tags and hitech.start.hour == 20
+    late = [e for e in evs if e.end and e.end.date() > e.start.date()]
+    assert late and all(e.end > e.start for e in evs if e.end)      # "10pm-2am" ends the next morning
+    assert any(e.address.startswith("7 S Broadway") and not e.venue for e in evs)
+    assert any(e.is_free for e in evs) and any(e.age_restriction == "21+" for e in evs)
+
+
+def test_pdga_metro_only_and_weekly_league():
+    from denver_events.adapters import underground
+    evs = check_events(list(underground.pdga(ctx({"pdga.com": "pdga.html"}, start=datetime(2026, 12, 4, tzinfo=TZ), days=120),
+                                             src("pdga"))), 5)
+    cities = {e.address for e in evs}
+    assert "Palisade, CO" not in cities and "Monument, CO" not in cities and "Thornton, CO" in cities
+    league = [e for e in evs if "Owl's Den" in e.title]
+    assert len(league) >= 5 and all(e.start.weekday() == 1 for e in league)    # every Tuesday only
+    assert all(e.all_day for e in evs)
+
+
+def test_rollerderby_and_meetup_topic_jsonld():
+    evs = check_events(list(base._jsonld_inner(ctx({"humanitix": "rollerderby.html"}, days=180), src("rollerderby"))), 1)
+    assert all("Roller Derby" in e.title for e in evs) and evs[0].address.startswith("2375 S Delaware")
+    s = src("meetup_scenes")
+    one = Source(s.key, s.name, s.homepage, s.adapter, s.platform, s.kind, config={"urls": [s.config["urls"][0]]})
+    mt = check_events(list(base._jsonld_inner(ctx({"meetup.com": "meetup_topic.html"}), one)), 3)
+    assert all("meetup.com" in e.url for e in mt)

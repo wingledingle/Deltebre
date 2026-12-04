@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **44 local sources** (40 live, 4 seasonal), crawled politely within each site's robots.txt, then
+**Every free and paid event in Denver, every day**, gathered automatically from **48 local sources** (44 live, 4 seasonal), crawled politely within each site's robots.txt, then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -44,7 +44,8 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 
 | Type | Sources | Method |
 |---|---|---|
-| Aggregators | Do303, Eventbrite, Meetup, Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, JSON-LD, HTML |
+| Aggregators | Do303, Eventbrite (plus 49 scene keyword searches), Meetup (city page plus 23 scene topic pages), Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, JSON-LD, HTML |
+| Underground & scenes | 19hz (electronic, rave and bass listings with genres), Denver Roller Derby (Humanitix), PDGA disc golf tournaments and leagues | HTML tables, JSON-LD |
 | Libraries & universities | Jefferson County Public Library, Arapahoe Libraries, MSU Denver | BiblioCommons API, JSON-LD |
 | Music venues | Red Rocks, Oriental Theater, HQ, Cervantes', Globe Hall, Larimer Lounge, Lost Lake, Swallow Hill | JSON-LD, RHP plugin HTML, HTML |
 | Comedy & theatre | Denver Center for the Performing Arts, Denver Improv, Denver Comedy Lounge, Buntport Theater | HTML, JSON-LD, The Events Calendar API |
@@ -62,10 +63,19 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 
 Two categories, **Fandom & Cons** (anime, cosplay, sci-fi and fantasy, comics, tabletop and video games, furry, LARP, steampunk) and **Scenes & Subcultures** (goth, punk, emo, metal, drag, burlesque, kink, witchy and occult, tattoo, rave, queer), tag matching events from every source.
 
+**Scenes.** Every event is also matched against 77 Denver subcultures (`scraper/denver_events/scenes.py`) by
+keywords in its title, venue, description and the source's own genre tags. The **Scenes** page and `/api/scenes`
+show how many upcoming events each scene has, flag the ones with none as gaps, and filter the calendar by scene.
+`python -m denver_events scenes` re-tags the database and prints the same report.
+
 Sites I checked but didn't add:
 - animecons.com, fancons.com, Repticon and StarFest return 403 to bots.
 - The Mile High Horror Film Festival's robots.txt disallows crawling.
 - The Colorado Renaissance Festival is in Larkspur, outside the metro radius.
+- Resident Advisor returns 403; Dice has no public city page; start.gg (fighting-game brackets) and Meetup's
+  search pages disallow crawling in robots.txt.
+- Mercury Cafe has no public event feed; Black & Read lists no upcoming events; Denver Roller Derby's own site only
+  links out to Humanitix, which is used instead.
 
 **Data quality steps** applied on every run: drop listings outside a 32 km radius of downtown (a city named in the address beats coordinates), filter non-events (gift-card sales, rentals, academic deadlines), merge duplicates across sources (title normalization, fuzzy matching on the same venue and time, and a venue check so two different "Trivia Night"s stay separate), and keep a source's previous events, marked stale, if a run fails. The CLI exits non-zero when 3 or more sources fail, so cron can alert.
 

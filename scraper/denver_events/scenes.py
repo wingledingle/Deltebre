@@ -7,6 +7,7 @@ they miss entirely.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ SCENES: list[Scene] = [
           r"r&bass|bassnectar|excision|subtronics|\bbass\b.*\b(night|showcase|tour)|shift ft)", title_only=True),
     Scene("techno", "Techno", MUSIC, r"\b(techno|minimal|hard techno|acid techno|berlin)\b", title_only=True),
     Scene("house", "House", MUSIC, r"\b(house music|deep house|tech house|afro ?house|soulful house|disco house|"
-          r"house (night|dj)|su casa)\b", title_only=True),
+          r"house (night|dj)|su casa|(progressive|bass|electro|funky|french|acid|melodic|chicago) house)\b", title_only=True),
     Scene("dnb", "Drum & bass / jungle", MUSIC, r"\b(drum ?(&|and|n'?) ?bass|d&b|dnb|jungle (night|music|party)|liquid dnb)\b"),
     Scene("psytrance", "Psytrance", MUSIC, r"\b(psytrance|psy-?trance|goa trance|psychedelic trance|trance)\b",
           title_only=True),
@@ -45,7 +46,7 @@ SCENES: list[Scene] = [
           r"coldwave|witch ?house|siouxsie|the cure tribute|bauhaus)\b"),
     Scene("postpunk", "Post-punk", MUSIC, r"\b(post-?punk|new wave night|joy division|new order tribute)\b"),
     Scene("industrial", "Industrial / EBM", MUSIC, r"\b(industrial (night|music|dance)|\bebm\b|aggrotech|"
-          r"nine inch nails tribute|ministry tribute)\b"),
+          r"nine inch nails tribute|ministry tribute|industrial(?=\s*(?:,|$)))"),
     Scene("punk", "Punk", MUSIC, r"\b((?<!daft )punk|oi!|crust punk|anarcho|ska-?punk|pop-?punk)\b", title_only=True),
     Scene("hardcore", "Hardcore", MUSIC, r"\b(hardcore|beatdown|metalcore|powerviolence|all out war)\b", title_only=True),
     Scene("metal", "Metal", MUSIC, r"\b(metal(?! (shop|lathe|mill|working|art|clay))|doom|sludge|black metal|death metal|"
@@ -70,7 +71,7 @@ SCENES: list[Scene] = [
           title_only=True),
     Scene("regional_mexican", "Regional Mexican / banda", MUSIC, r"\b(banda|norte[nñ]o|corridos?|mariachi|"
           r"regional mexicano|tigres del norte)\b", title_only=True),
-    Scene("reggae", "Reggae / sound system", MUSIC, r"\b(reggae|dancehall|dub (night|reggae)|sound ?system|roots rock)\b", title_only=True),
+    Scene("reggae", "Reggae / sound system", MUSIC, r"\b(reggae|dancehall|dub (night|reggae)|dub(?=\s*(?:,|$))|sound ?system|roots rock)\b", title_only=True),
     Scene("vinyl", "Vinyl collectors / record diggers", MUSIC, r"\b(record (fair|swap|show|store day)|vinyl (night|swap|"
           r"market|listening)|crate digg\w*|listening party|record release)\b"),
     Scene("djs", "DJ / turntablism", MUSIC, r"\b(open decks|scratch|turntabl\w*|dj battle|dj workshop|beat ?match\w*|"
@@ -97,7 +98,7 @@ SCENES: list[Scene] = [
           r"8-?bit|chiptune)\b"),
     Scene("esports", "Esports / fighting games", FANDOM, r"\b(esports?|e-sports|smash bros|street fighter|tekken|"
           r"fgc\b|tournament.*(gam|smash)|lan party|valorant|league of legends|fortnite)\b"),
-    Scene("larp", "LARP", FANDOM, r"\b(larp\w*|live action role|boffer|foam (sword|combat)|belegarth|amtgard|dagorhir)\b"),
+    Scene("larp", "LARP", FANDOM, r"\b(larp\w*|live[- ]action role|boffer|foam (sword|combat)|belegarth|amtgard|dagorhir)\b"),
     Scene("steampunk", "Steampunk", FANDOM, r"\b(steampunk|victorian (ball|costume)|clockwork)\b"),
     Scene("renfaire", "Renaissance faire / medieval", FANDOM, r"\b(renaissance (faire|festival)|ren ?faire|medieval|"
           r"jousting|sca\b|society for creative anachronism)\b"),
@@ -189,8 +190,9 @@ assert len({s.key for s in SCENES}) == 77
 _COMPILED = [(s, re.compile(s.pattern, re.I), re.compile(s.venues, re.I) if s.venues else None) for s in SCENES]
 
 
-def scenes_for(title: str, venue: str = "", description: str = "") -> list[str]:
-    head = f"{title} | {venue}"
+def scenes_for(title: str, venue: str = "", description: str = "", tags: str = "") -> list[str]:
+    """tags: the source's own genre / topic labels (19hz genres, Eventbrite subcategories) — as strong as the title."""
+    head = f"{title} | {venue} | {tags}"
     desc = (description or "")[:600]
     out = []
     for s, rx, vrx in _COMPILED:
@@ -210,8 +212,9 @@ def rebuild(con: sqlite3.Connection) -> int:
     con.executescript(SCHEMA)
     con.execute("DELETE FROM event_scenes")
     rows = []
-    for eid, title, venue, desc in con.execute("SELECT id, title, venue, description FROM events"):
-        for k in scenes_for(title or "", venue or "", desc or ""):
+    for eid, title, venue, desc, tags in con.execute("SELECT id, title, venue, description, tags FROM events"):
+        tag_text = ", ".join(json.loads(tags or "[]")) if tags else ""
+        for k in scenes_for(title or "", venue or "", desc or "", tag_text):
             rows.append((eid, k))
     con.executemany("INSERT OR IGNORE INTO event_scenes VALUES (?, ?)", rows)
     con.commit()

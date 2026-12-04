@@ -10,7 +10,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
-from .adapters import aggregators, base, conventions, platforms, venues
+from .adapters import aggregators, base, conventions, platforms, venues, underground
 from .http import Http
 from .models import Event, Source
 from .geo import enrich_neighborhoods, in_metro
@@ -33,6 +33,8 @@ ADAPTERS = {
     "convention_center": conventions.convention_center,
     "milehicon": conventions.milehicon,
     "nandesukan": conventions.nandesukan,
+    "nineteenhz": underground.nineteenhz,
+    "pdga": underground.pdga,
     "redrocks": venues.redrocks,
     "denverzoo": venues.denverzoo,
     "dcpa": venues.dcpa,
@@ -171,6 +173,10 @@ def _previous_events(db_path: str, source: str, today: str) -> list[Event]:
 def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
     if src.config.get("horizon_days"):      # long-lead sources (conventions) look further ahead
         end = max(end, start + timedelta(days=src.config["horizon_days"]))
+    if src.config.get("host_delay"):         # sites that rate-limit (Meetup) get a gentler pace than the default
+        from urllib.parse import urlparse
+        host = urlparse(src.homepage).netloc
+        http._host_delay[host] = max(http._host_delay.get(host, 0), src.config["host_delay"])
     ctx = base.Ctx(http=http, start=start, end=end)
     t0 = time.time()
     events: list[Event] = []
@@ -256,6 +262,9 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             if re.fullmatch(r"\s*(denver|aurora|lakewood|englewood|littleton|arvada|westminster|golden|centennial)"
                             r"(,?\s*(co|colorado))?(,?\s*(us|usa|united states))?\s*", ev.venue or "", re.I):
                 ev.venue = ""
+            if re.fullmatch(r"\s*(tba|tbd|tba location|location tba|secret location|undisclosed( location)?|"
+                            r"location (to be )?announced( later)?|announced (soon|later))\s*", ev.venue or "", re.I):
+                ev.venue = ""      # 19hz's secret-location raves: not a shared venue to merge or map on
             classify_price(ev, src)
             classify_categories(ev, src)
             for occ in _weekly_occurrences(ev, end, start):

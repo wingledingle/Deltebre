@@ -251,7 +251,7 @@ export default function App() {
 
       {state.view === "sources" && <SourcesPage />}
       {state.view === "scenes" && (
-        <ScenesPage onPick={(k) => { setState({ view: "events", scene: [k], from: TODAY, to: addDaysIso(TODAY, 59) }); scrollTo(0, 0); }} />
+        <ScenesPage onPick={(k) => { setState({ view: "events", scene: [k], from: TODAY, to: addDaysIso(TODAY, 179) }); scrollTo(0, 0); }} />
       )}
 
       {state.view === "saved" && (

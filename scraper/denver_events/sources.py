@@ -13,6 +13,19 @@ DENVER: list[Source] = [
       config={"max_days": 60}),
     S("eventbrite", "Eventbrite", "https://www.eventbrite.com/d/co--denver/", "eventbrite",
       "Server-rendered search data", "aggregator", config={"max_pages_per_week": 20}),
+    # Scene keyword searches reach niche events the date-faceted crawl ranks too low to see, and look six months
+    # ahead because raves, cons and scene nights are announced early (see the gaps on /api/scenes).
+    S("eventbrite_scenes", "Eventbrite (scene searches)", "https://www.eventbrite.com/d/co--denver/techno/", "eventbrite",
+      "Server-rendered search data (keyword pages)", "aggregator",
+      config={"keywords_only": True, "keyword_pages": 2, "horizon_days": 180, "keywords": [
+          "techno", "house-music", "drum-and-bass", "rave", "psytrance", "industrial", "goth", "darkwave",
+          "punk", "hardcore", "metal", "shoegaze", "hip-hop", "reggae", "k-pop", "anime",
+          "cosplay", "comic-con", "furry", "larp", "warhammer", "steampunk", "renaissance-faire", "esports",
+          "fighting-game-tournament", "disc-golf", "bmx", "skateboarding", "car-meet", "car-show", "overlanding", "ghost-tour",
+          "haunted-history", "street-art", "graffiti", "zine", "tattoo", "cannabis", "psychedelic", "lowrider",
+          "polyamory", "kink", "pole-dance", "roller-derby", "bike-ride", "powwow", "burlesque", "drag-show",
+          "swing-dance",
+      ]}),
     S("meetup", "Meetup", "https://www.meetup.com/cities/us/co/denver/", "jsonld",
       "schema.org JSON-LD (city page; search pages are robots-disallowed)", "aggregator",
       config={"urls": ["https://www.meetup.com/cities/us/co/denver/"], "detail_prices": True}),
@@ -42,6 +55,33 @@ DENVER: list[Source] = [
                 "festivals", "business", "health-wellness", "theatre")]}),
     S("westword", "Westword", "https://www.westword.com/eventsearch/", "westword", "HTML (per-day listings)",
       "aggregator", config={"max_days": 60}),
+
+    S("meetup_scenes", "Meetup (scene topics)", "https://www.meetup.com/topics/larp/us/co/denver/", "jsonld",
+      "schema.org JSON-LD (topic pages)", "aggregator",
+      config={"detail_prices": True, "host_delay": 1.5, "urls": [
+          "https://www.meetup.com/topics/board-games/us/co/denver/", "https://www.meetup.com/topics/breathwork/us/co/denver/",
+          "https://www.meetup.com/topics/camping/us/co/denver/", "https://www.meetup.com/topics/cars/us/co/denver/",
+          "https://www.meetup.com/topics/comedy/us/co/denver/", "https://www.meetup.com/topics/comics/us/co/denver/",
+          "https://www.meetup.com/topics/cosplay/us/co/denver/", "https://www.meetup.com/topics/cycling/us/co/denver/",
+          "https://www.meetup.com/topics/improv/us/co/denver/", "https://www.meetup.com/topics/jeep/us/co/denver/",
+          "https://www.meetup.com/topics/knitting/us/co/denver/", "https://www.meetup.com/topics/larp/us/co/denver/",
+          "https://www.meetup.com/topics/lgbtq/us/co/denver/", "https://www.meetup.com/topics/makers/us/co/denver/",
+          "https://www.meetup.com/topics/mountain-biking/us/co/denver/", "https://www.meetup.com/topics/pagan/us/co/denver/",
+          "https://www.meetup.com/topics/paranormal/us/co/denver/", "https://www.meetup.com/topics/poetry/us/co/denver/",
+          "https://www.meetup.com/topics/pottery/us/co/denver/", "https://www.meetup.com/topics/sci-fi-fantasy/us/co/denver/",
+          "https://www.meetup.com/topics/tabletop-games/us/co/denver/", "https://www.meetup.com/topics/tarot/us/co/denver/",
+          "https://www.meetup.com/topics/warhammer-40k/us/co/denver/",
+      ]}),
+
+    # ------------------------------------------------------------------ underground & subculture scenes
+    S("nineteenhz", "19hz (electronic & underground)", "https://19hz.info/eventlisting_Denver.php", "nineteenhz",
+      "HTML table", "aggregator", config={"horizon_days": 180}),
+    S("rollerderby", "Denver Roller Derby", "https://events.humanitix.com/host/denverrollerderbyrollerderby-roller-derby",
+      "jsonld", "schema.org JSON-LD (Humanitix)", "sports",
+      config={"urls": ["https://events.humanitix.com/host/denverrollerderbyrollerderby-roller-derby"], "horizon_days": 180},
+      default_free=False, default_categories=["Sports"]),
+    S("pdga", "PDGA disc golf tournaments", "https://www.pdga.com/tour/search?State[]=CO", "pdga", "HTML table", "sports",
+      config={"extra_cities": ["Brighton"], "horizon_days": 120}),
 
     # ------------------------------------------------------------------ libraries & universities
     S("jeffcolibrary", "Jefferson County Public Library", "https://jeffcolibrary.bibliocommons.com/v2/events",
