@@ -76,7 +76,7 @@ JUNK = re.compile(
     r"punch card|cyber monday|black friday sale|sale ends|last day to \w+|self-register|waitlist|"
     r"full-semester classes|census date|"
     r"(add|drop) deadline|tuition (due|deadline)|registration (opens|closes|deadline)|financial aid deadline|"
-    r"faculty (and|&) staff|staff only|employees only|closed for (the )?holiday|office closed|campus closed|"
+    r"faculty (and|&) staff|staff only|employees only|closed for (the )?holidays?|office closed|campus closed|"
     r"no classes|classes (begin|end|resume)|grades (due|available)|grade available|holiday hours|"
     r"management holiday party|(payment|application|waiver|appeal|withdrawal|enrollment|registration|petition|filing|submission) deadline|tuition payment|\d+% off|"
     r"birthday (brunch )?deal|membership$|we create real estate investors|real estate investing (seminar|class)|"
@@ -153,6 +153,7 @@ def _row_to_event(r: sqlite3.Row) -> Event:
                ticket_url=r["ticket_url"], categories=json.loads(r["categories"]), tags=json.loads(r["tags"]),
                source_id=r["source_id"], age_restriction=r["age_restriction"], price_inferred=bool(r["price_inferred"]))
     ev.id, ev.price_type = r["id"], r["price_type"]
+    ev.also_on = json.loads(r["also_on"] or "[]") if "also_on" in r.keys() else []
     return ev
 
 
@@ -322,6 +323,15 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
 
     all_events = [ev for r in results for ev in r["events"]]
     raw_total = len(all_events)
+    if only:
+        # A partial run must still merge against what the other sources already hold, or re-scraping one
+        # source duplicates every event it shares with them. Reload their saved rows and rebuild the table.
+        for s in CITIES[city]:
+            if s.key not in only:
+                for ev in _previous_events(db_path, s.key, today):
+                    # keep where else it was listed, minus the sources being re-scraped (they re-merge below)
+                    ev.also_on = [a for a in ev.also_on if a.get("source") not in only]
+                    all_events.append(ev)
     enrich_neighborhoods(all_events)            # learn venue coordinates first, then judge location
     out_of_area: dict[str, int] = {}
     kept_events = []
@@ -330,7 +340,7 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
             kept_events.append(ev)
         else:
             out_of_area[ev.source] = out_of_area.get(ev.source, 0) + 1
-    kind = {s.key: s.kind for s in sources}
+    kind = {s.key: s.kind for s in CITIES[city]}
     prio = {k: PRIORITY.get(v, 1) for k, v in kind.items()}
     from .normalize import drop_redundant_runs
     merged = drop_redundant_runs(absorb_into_ongoing(merge_duplicates(kept_events, prio), prio), prio)
@@ -345,10 +355,8 @@ def run(city: str = "denver", db_path: str = "data/events.db", days: int = 60, o
         "INSERT INTO runs (started, city, window_start, window_end) VALUES (?,?,?,?)",
         (started.isoformat(), city, start.isoformat(), end.isoformat()))
     run_id = cur.lastrowid
-    if only:
-        con.execute(f"DELETE FROM events WHERE source IN ({','.join('?' * len(only))})", only)
-    else:
-        con.execute("DELETE FROM events")
+    con.execute("DELETE FROM events")         # partial runs re-merged every source's rows above
+    if not only:
         # forget sources that were removed from the registry
         keys = [x.key for x in sources]
         con.execute(f"DELETE FROM sources WHERE key NOT IN ({','.join('?' * len(keys))})", keys)

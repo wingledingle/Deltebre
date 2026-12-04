@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -722,3 +723,28 @@ def test_adapter_category_names_are_kept():
 def test_address_stops_after_state_zip():
     from denver_events.normalize import clean_address
     assert clean_address("700 14th St, Denver, CO 80202, United States, Denver CO") == "700 14th St, Denver, CO 80202"
+
+
+def test_partial_run_merges_against_other_sources(tmp_path):
+    """`scrape --only b` must not duplicate events that source a already holds (it used to)."""
+    import sqlite3
+    from denver_events import pipeline
+    from denver_events.models import Source as S
+    when = (datetime.now(TZ) + timedelta(days=2)).replace(hour=20, minute=0, second=0, microsecond=0)
+
+    def adapter(ctx, src):
+        yield Event(source=src.key, source_id="1", title="Kip Moore", start=when, venue="Ogden Theatre",
+                    url=f"https://{src.key}.example.org/kip", address="935 E Colfax Ave, Denver, CO")
+    pipeline.ADAPTERS["fake2"] = adapter
+    pipeline.CITIES["testcity"] = [S("a", "A", "https://a.example.org", "fake2", "x", "venue"),
+                                   S("b", "B", "https://b.example.org", "fake2", "x", "aggregator")]
+    db = str(tmp_path / "e.db")
+    try:
+        pipeline.run("testcity", db_path=db, verbose=False)
+        pipeline.run("testcity", db_path=db, only=["b"], verbose=False)
+    finally:
+        pipeline.ADAPTERS.pop("fake2", None)
+        pipeline.CITIES.pop("testcity", None)
+    rows = sqlite3.connect(db).execute("SELECT source, also_on FROM events").fetchall()
+    assert len(rows) == 1, rows
+    assert [a["source"] for a in json.loads(rows[0][1])] == ["b"], rows

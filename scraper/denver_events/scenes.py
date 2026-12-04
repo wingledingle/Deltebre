@@ -172,7 +172,7 @@ SCENES: list[Scene] = [
     Scene("bikes", "Bike culture (fixed gear, Critical Mass, alleycats)", OUTDOOR, r"\b(critical mass|alley ?cat|"
           r"fixed gear|fixie|bike (party|ride|night|swap|polo)|group ride|cyclists?|cycling (club|social)|"
           r"bike kitchen|cranksgiving)\b"),
-    Scene("vanlife", "Van life / overlanding", OUTDOOR, r"\b(van ?life|denvan|overlanding|overland (expo|meet\w*)|camper van|off-?road (meet|rally)|"
+    Scene("vanlife", "Van life / overlanding", OUTDOOR, r"\b(van ?life|den ?van( club)?|overlanding|overland (expo|meet\w*)|camper van|off-?road (meet|rally)|"
           r"4x4 (meet|club))\b"),
     Scene("discgolf", "Disc golf", OUTDOOR, r"\b(disc golf|frisbee golf|frolf|ultimate frisbee)\b"),
     Scene("derby", "Roller derby", OUTDOOR, r"\b(roller derby|derby (bout|double ?header|night))\b"),

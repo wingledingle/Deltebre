@@ -117,10 +117,14 @@ def _squarespace_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
             if not a or not dates:
                 continue
             loc = art.select("time.event-time-localized")
-            st_t = art.select_one("time.event-time-localized-start") or (loc[0] if loc else None)
-            en_t = art.select_one("time.event-time-localized-end") or (loc[1] if len(loc) > 1 else None)
+            st_t = art.select_one("time.event-time-localized-start") or (loc[0] if loc else None) or \
+                art.select_one("time.event-time-12hr-start")    # older templates (e.g. Akihabara Arcade)
+            en_t = art.select_one("time.event-time-localized-end") or (loc[1] if len(loc) > 1 else None) or \
+                art.select_one(".event-time-12hr time.event-time-12hr-end")
             st_time = parse_time(st_t.get_text(" ", strip=True)) if st_t else None
             en_time = parse_time(en_t.get_text(" ", strip=True)) if en_t else None
+            if en_time == time(23, 59):
+                en_time = None             # "until 11:59 PM" is the template's placeholder for "no end time"
             h24 = [t.get_text(strip=True) for t in art.select("time.event-time-24hr")]
             if not st_time and h24:        # multi-day entries use 24-hour time elements instead
                 def _hm(x):

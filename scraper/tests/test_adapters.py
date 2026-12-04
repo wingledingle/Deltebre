@@ -184,3 +184,12 @@ def test_songkick_strip_at_venue():
           "url": "https://www.songkick.com/concerts/1", "location": {"name": "Ogden Theatre", "address": {"streetAddress": "935 E Colfax Ave"}}}
     ev = _ld_event(ld, src("songkick"))
     assert ev.title == "Kip Moore" and ev.venue == "Ogden Theatre"
+
+
+def test_squarespace_12hr_template_times():
+    evs = check_events(list(platforms.squarespace(ctx({"akihabaraarcade": "akihabara.html"}), src("akihabara"))), 3)
+    lb = [e for e in evs if e.title.strip() == "Losers Bracket"]
+    assert lb and all(not e.all_day and e.start.hour == 19 for e in lb), "7:00 PM should not read as an all-day event"
+    assert all(e.end is None or (e.end.hour, e.end.minute) != (23, 59) for e in evs if e.end and e.end.date() == e.start.date())
+    from denver_events.pipeline import JUNK
+    assert JUNK.search("CLOSED for the Holidays!!")

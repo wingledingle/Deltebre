@@ -93,7 +93,7 @@ DENVER: list[Source] = [
     S("meetup_groups", "Meetup (scene groups)", "https://www.meetup.com/", "meetup_groups",
       "Embedded page data (Apollo state)", "aggregator",
       config={"host_delay": 1.5, "detail_prices": False,
-              "exclude": r"^no\b.{0,40}\b(in|this|on)\b|\b(cancel+ed|postponed)\b", "groups": [
+              "exclude": r"^no\b.{0,40}\b(in|this|on)\b|\b(cancel+ed|postponed|car-?pool\w*)\b", "groups": [
           "colorado-furries", "denver-anime", "denver-anime-manga-artist-meetup", "comics_animation_4",
           "denhac-hackerspace", "front-range-maker-meetup", "denver-metal-music-meetup", "denver-record-club",
           "denvan", "church-of-witchcraft-denver", "themorriganscoven", "druidry-centered-womens-circle-events",
