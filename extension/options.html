@@ -15,6 +15,8 @@
   .f .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
   .f .err { color: #dc2626; font-size: 12px; }
   textarea { min-height: 140px; }
+  .ans { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  @media (max-width: 560px) { .ans { grid-template-columns: 1fr; } }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; justify-content: center; align-items: center; }
   #saved { min-width: 200px; }
 </style>
@@ -38,6 +40,10 @@
   <p class="muted" style="margin-top:14px">Values taken from your resume are <span class="warn-text">highlighted orange</span> — check each one, then Save. Anything your resume doesn't say (like work authorization) you fill in once below.</p>
 
   <div id="fields"></div>
+
+  <h2>Saved answers</h2>
+  <p class="muted">Answers you saved with <b>Remember my answers</b> on an application. When another form asks the same question, the same answer is filled in (and shown as "From your saved answers" so you can check it). Written answers that mention a company are never reused.</p>
+  <div id="answers"></div>
 
   <h2>Backup</h2>
   <div style="display:flex;gap:8px"><button id="export">Export profile</button><button id="importProfileBtn">Restore from backup…</button><input type="file" id="importProfile" accept=".json" hidden></div>

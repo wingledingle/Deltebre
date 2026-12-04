@@ -1,8 +1,8 @@
 // Shared by the popup and the background worker: inject the filler into the active tab and run it.
 
 export async function loadProfile() {
-  const { profile = {}, resumeFile = null } = await chrome.storage.local.get(['profile', 'resumeFile']);
-  return { profile, resumeFile };
+  const { profile = {}, resumeFile = null, answers = [] } = await chrome.storage.local.get(['profile', 'resumeFile', 'answers']);
+  return { profile: { ...profile, _answers: answers }, resumeFile };
 }
 
 async function inject(target) {

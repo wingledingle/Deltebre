@@ -80,8 +80,8 @@ async function fillViaExtension(url) {
     const [tab] = await chrome.tabs.query({ url: u });
     const target = { tabId: tab.id, allFrames: true };
     await chrome.scripting.executeScript({ target, files: ['lib/fields.js', 'content/filler.js'] });
-    const { profile, resumeFile } = await chrome.storage.local.get(['profile', 'resumeFile']);
-    const res = await chrome.scripting.executeScript({ target, func: (p, r) => window.__jobFill.run(p, r), args: [profile, resumeFile] });
+    const { profile, resumeFile, answers = [] } = await chrome.storage.local.get(['profile', 'resumeFile', 'answers']);
+    const res = await chrome.scripting.executeScript({ target, func: (p, r) => window.__jobFill.run(p, r), args: [{ ...profile, _answers: answers }, resumeFile ?? null] });
     return res.map((r) => r.result);
   }, url);
   return { page, summary };
@@ -174,4 +174,31 @@ test('a scanned (image-only) PDF gives a clear message instead of bad data', asy
   assert.equal(await v('firstName'), '');
   assert.equal(await page.$eval('#textBox', (d) => d.open), true, 'paste box opened as fallback');
   await page.close();
+});
+
+test('answer bank through the real extension: saved to storage, reused on the next form, editable on the profile page', async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ profile: { firstName: 'Ada', email: 'ada@example.com' }, answers: [] }));
+  const { page } = await fillViaExtension(`${base}/tests/fixtures/custom.html?co=Acme`);
+  await page.selectOption('#hear', { label: 'Referral' });
+  await page.fill('#notice', '1 month');
+  // Click the panel's "Remember my answers" button, as a user would.
+  await page.locator('#__jobfill_panel_host').locator('#remember').click();
+  await page.waitForTimeout(300);
+  const { answers } = await worker.evaluate(() => chrome.storage.local.get('answers'));
+  assert.deepEqual(answers.map((e) => e.a).sort(), ['1 month', 'Referral']);
+  await page.close();
+
+  const second = await fillViaExtension(`${base}/tests/fixtures/custom.html?co=Globex`);
+  assert.equal(await second.page.$eval('#hear', (e) => e.options[e.selectedIndex].text), 'Referral');
+  assert.equal(await second.page.inputValue('#notice'), '1 month');
+  await second.page.close();
+
+  const opt = await ctx.newPage();
+  await opt.goto(`chrome-extension://${extId}/options.html`);
+  await opt.waitForSelector('.ans');
+  assert.equal(await opt.locator('.ans').count(), 2);
+  await opt.locator('.ans .del').first().click();
+  await opt.waitForTimeout(200);
+  assert.equal((await worker.evaluate(() => chrome.storage.local.get('answers'))).answers.length, 1);
+  await opt.close();
 });

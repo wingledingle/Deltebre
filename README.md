@@ -49,6 +49,19 @@ The rules it follows:
   The exception is "Confirm email".
 - **Undo** clears everything it filled.
 
+## Saved answers (answer once, reuse everywhere)
+
+Questions your profile doesn't cover ("Have you worked here before?", "How did you hear about us?", notice
+period...) are flagged the first time. Answer them on the page, then click **Remember my answers** in the
+panel. The next form that asks the same question gets the same answer, labelled *From your saved answers*.
+
+- The company's name is swapped for a placeholder, so "Have you worked at **GitLab**?" also matches
+  "Have you worked at **Figma**?".
+- Written answers to company-specific questions ("Why do you want to join GitLab?") are never saved or reused.
+- Sensitive questions (EEO, disability...) are never saved.
+- A saved dropdown answer is used only if the exact same option exists. Otherwise the question is flagged.
+- See, edit or delete saved answers on the profile page. They're included in **Export profile**.
+
 ## What it does *not* do (yet)
 
 - **Repeating work-history and education sections** (Workday's "My Experience" pages, for example).

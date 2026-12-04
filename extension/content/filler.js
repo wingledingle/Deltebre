@@ -340,6 +340,51 @@
     return { key, via: 'match', score: found.get(key) };
   }
 
+  // ---------- saved answers ----------
+
+  const ANSWER_DEF = { key: '__answer', title: 'Saved answer', kind: 'text', multi: true };
+  const getDef = (k) => (k === '__answer' ? ANSWER_DEF : F.byKey[k]);
+  const COMPANY_TOKEN = 'xcompanyx';
+
+  /** The hiring company's short name, from the URL of the application. */
+  function companySlug(url) {
+    let u;
+    try { u = new URL(url || location.href); } catch (_) { return ''; }
+    const h = u.hostname.toLowerCase(), seg = u.pathname.split('/').filter(Boolean);
+    const first = (seg[0] || '').toLowerCase();
+    let m;
+    if (/(^|\.)greenhouse\.io$|(^|\.)lever\.co$|(^|\.)ashbyhq\.com$|(^|\.)jobvite\.com$|(^|\.)smartrecruiters\.com$|(^|\.)workable\.com$/.test(h)) return norm(first);
+    if ((m = h.match(/^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com$/))) return norm(m[1]);
+    if ((m = h.match(/^([a-z0-9-]+)\.(bamboohr|recruitee|breezy|teamtailor|rippling-ats)\.com$/))) return norm(m[1]);
+    if ((m = h.match(/^(?:careers-|jobs-)?([a-z0-9-]+?)(?:-careers)?\.icims\.com$/))) return norm(m[1]);
+    const parts = h.split('.').filter((p) => !['www', 'careers', 'jobs', 'apply', 'job', 'boards', 'join', 'work'].includes(p));
+    return parts.length >= 2 ? norm(parts[parts.length - 2]) : '';
+  }
+
+  /** Normalized question with the company's name swapped for a placeholder, so it matches at other companies. */
+  function questionKey(label, company) {
+    let q = norm(label);
+    if (company && company.length >= 3) {
+      const variants = new Set([company, company.replace(/ /g, '')]);
+      for (const v of variants) q = (' ' + q + ' ').split(' ' + v + ' ').join(' ' + COMPANY_TOKEN + ' ').trim();
+      q = q.replace(new RegExp(`\\b${company.replace(/ /g, '')}(s)?\\b`, 'g'), COMPANY_TOKEN);
+    }
+    return q;
+  }
+
+  let currentCompany = '';
+
+  function findAnswer(c, profile) {
+    const list = profile._answers || [];
+    if (!c.label || !list.length) return null;
+    const q = questionKey(c.label, currentCompany);
+    const hit = list.find((e) => e.q === q);
+    if (!hit || hit.a == null || hit.a === '') return null;
+    // A written answer to a company-specific question ("Why do you want to join X?") is never reused.
+    if (q.includes(COMPANY_TOKEN) && (c.kind === 'text' || c.kind === 'textarea')) return null;
+    return hit.a;
+  }
+
   // ---------- values ----------
 
   function profileValue(profile, key) {
@@ -392,7 +437,7 @@
   /** Choose exactly one option text for a profile value. `texts` are the visible option labels. */
   function pickOption(texts, key, value, profile) {
     let hits;
-    if (F.byKey[key].kind === 'yesno') {
+    if (getDef(key).kind === 'yesno') {
       hits = texts.map((t, i) => [t, i]).filter(([t]) => yesNoOf(t) === value);
     } else {
       const aliases = new Set(F.aliasesFor(key, value));
@@ -530,7 +575,7 @@
     key(el, 'ArrowDown', 40);
     let opts = await waitFor(() => { const o = visibleOptions(el, before); return o.length ? o : null; }, 1500);
     let typed = false;
-    if (!opts && F.byKey[k].kind !== 'yesno') {
+    if (!opts && getDef(k).kind !== 'yesno') {
       // Search-style dropdown: type the value and see if an exact option appears.
       typed = true;
       rawSet(el, value);
@@ -680,6 +725,8 @@
     try {
       if (opts.settle !== false) await settle(opts.settleMs || 5000);
       const items = [];
+      const askable = [];
+      currentCompany = opts.company != null ? norm(opts.company) : companySlug();
       const usedKeys = new Map();
       const push = (c, status, message, extra = {}) => items.push({ ctrl: c, status, message, title: c.display, required: c.required, ...extra });
 
@@ -705,16 +752,20 @@
       for (const c of controls) {
         if (c.kind === 'file' && [...handledFiles].includes(c.el)) continue;
         const cls = classify(c);
-        if (!cls.key) {
-          if (cls.status === 'unknown') {
-            if (c.required && isEmpty(c)) push(c, 'warn', 'Required — not something your profile covers, please fill in.');
+        let k = cls.key;
+        let value;
+        if (!k) {
+          if (cls.status !== 'unknown') { push(c, cls.status, cls.reason); continue; }
+          if (c.label && normCore(c.label).length >= 3 && c.kind !== 'file') askable.push(c);
+          const saved = findAnswer(c, profile);
+          if (saved == null) {
+            if (c.required && isEmpty(c)) push(c, 'warn', 'Required — not in your profile yet. Answer it, then click "Remember my answers" to reuse it next time.', { ask: true });
             continue;
           }
-          push(c, cls.status, cls.reason);
-          continue;
+          k = '__answer';
+          value = String(saved);
         }
-        const k = cls.key;
-        const def = F.byKey[k];
+        const def = getDef(k);
         c.key = k;
         if (k === 'resume') { push(c, 'skip', 'Another resume box on this page was used.'); continue; }
         if (!def.multi && usedKeys.has(k)) {
@@ -722,8 +773,9 @@
           continue;
         }
 
-        let value;
-        if (def.kind === 'yesno') {
+        if (k === '__answer') {
+          // value already set from the answer bank
+        } else if (def.kind === 'yesno') {
           value = String(profile[k] || '').toLowerCase();
           if (value !== 'yes' && value !== 'no') { push(c, 'warn', `"${def.title}" isn't answered in your profile.`); continue; }
           const g = countryGuard(k, c.label, profile);
@@ -742,7 +794,7 @@
             (c.kind !== 'text' && c.kind !== 'textarea' && F.aliasesFor(k, value).includes(norm(cur)));
           usedKeys.set(k, c);
           if (same) push(c, 'filled', `Already correct: ${cur}`, { key: k, already: true });
-          else push(c, 'skip', `Already had "${cur}" — left unchanged (your profile says "${value}").`);
+          else push(c, 'skip', `Already had "${cur}" — left unchanged (your ${k === '__answer' ? 'saved answer' : 'profile'} says "${value}").`);
           continue;
         }
 
@@ -756,7 +808,7 @@
           c.prev = el.value;
           setNativeValue(el, value);
           usedKeys.set(k, c);
-          push(c, 'filled', value, { key: k, intended: value });
+          push(c, 'filled', fromBank(k, value), { key: k, intended: value });
         } else if (c.kind === 'select') {
           const opts2 = [...c.el.options].filter((o) => !o.disabled && !isPlaceholderOption(o));
           const pick = pickOption(opts2.map((o) => o.text.trim()), k, value, profile);
@@ -765,12 +817,12 @@
           c.prev = c.el.value;
           setNativeValue(c.el, opt.value);
           usedKeys.set(k, c);
-          push(c, 'filled', opt.text.trim(), { key: k, intended: opt.value });
+          push(c, 'filled', fromBank(k, opt.text.trim()), { key: k, intended: opt.value });
         } else if (c.kind === 'combo') {
           const r = await fillCombo(c, k, value, profile);
           if (!r.text) { push(c, 'warn', r.reason); continue; }
           usedKeys.set(k, c);
-          push(c, 'filled', r.text, { key: k, intended: r.text });
+          push(c, 'filled', fromBank(k, r.text), { key: k, intended: r.text });
         } else if (c.kind === 'radio' || c.kind === 'buttons') {
           const texts = c.kind === 'radio' ? c.els.map(radioOptionText) : c.els.map((b) => textOf(b) || b.textContent);
           const pick = pickOption(texts, k, value, profile);
@@ -783,7 +835,7 @@
             clickLikeUser(target);
           }
           usedKeys.set(k, c);
-          push(c, 'filled', pick.text, { key: k, intended: target });
+          push(c, 'filled', fromBank(k, pick.text), { key: k, intended: target });
         }
       }
 
@@ -824,11 +876,39 @@
       }
 
       lastRun = items;
+      lastAskable = askable;
       if (opts.ui !== false) renderPanel(items);
       return summarize(items);
     } finally {
       unblock();
     }
+  }
+
+  function fromBank(k, text) { return k === '__answer' ? `From your saved answers: ${text}` : text; }
+
+  let lastAskable = [];
+
+  /**
+   * Save the answers the user typed/picked for questions the profile doesn't cover, so the same
+   * question is answered automatically on later applications.
+   */
+  async function remember() {
+    const entries = [], skipped = [];
+    for (const c of lastAskable) {
+      if (!c.el.isConnected || isEmpty(c)) continue;
+      const a = String(currentText(c) || '').trim();
+      if (!a) continue;
+      const q = questionKey(c.label, currentCompany);
+      if (q.includes(COMPANY_TOKEN) && (c.kind === 'text' || c.kind === 'textarea')) { skipped.push(c.display); continue; }
+      entries.push({ q, a, kind: c.kind, label: c.display.replace(new RegExp(currentCompany, 'ig'), '[company]'), saved: Date.now() });
+    }
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      const { answers = [] } = await chrome.storage.local.get('answers');
+      const byQ = new Map(answers.map((e) => [e.q, e]));
+      for (const e of entries) byQ.set(e.q, e);
+      await chrome.storage.local.set({ answers: [...byQ.values()] });
+    }
+    return { saved: entries.length, entries, skipped };
   }
 
   function summarize(items) {
@@ -902,6 +982,7 @@
         @media (prefers-color-scheme: dark) { .p { background: #1f2937; color: #f3f4f6; } .it:hover { background: #374151 !important; } }
         header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(127,127,127,.25); }
         header b { flex: 1; }
+        header { flex-wrap: wrap; }
         button { font: inherit; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
         .body { overflow: auto; padding: 4px 0 8px; }
         h4 { margin: 10px 12px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; display: flex; gap: 6px; align-items: center; }
@@ -914,6 +995,7 @@
       </style>
       <div class="p" role="dialog" aria-label="Job autofill results">
         <header><b>Autofill: ${items.filter((i) => i.status === 'filled').length} filled, ${items.filter((i) => i.status === 'warn').length} to check</b>
+          <button id="remember" title="Save the answers you gave to questions your profile doesn't cover, and reuse them on later applications">Remember my answers</button>
           <button id="undo" title="Clear what was typed in">Undo</button><button id="x" aria-label="Close">✕</button></header>
         <div class="body">
           ${groups.map(([st, name, color]) => {
@@ -927,6 +1009,12 @@
       </div>`;
     sh.getElementById('x').onclick = clearUi;
     sh.getElementById('undo').onclick = undo;
+    sh.getElementById('remember').onclick = async () => {
+      const r = await remember();
+      sh.querySelector('header b').textContent = r.saved
+        ? `Saved ${r.saved} answer${r.saved === 1 ? '' : 's'} for next time${r.skipped.length ? ` (${r.skipped.length} company-specific written answer${r.skipped.length === 1 ? '' : 's'} not saved)` : ''}.`
+        : 'Answer the questions on this page first, then click again.';
+    };
     sh.querySelectorAll('.it').forEach((d) => {
       d.onclick = () => {
         const el = items[+d.dataset.i].ctrl.el;
@@ -937,5 +1025,5 @@
     document.documentElement.appendChild(host);
   }
 
-  window.__jobFill = { run, undo, clearUi, _classify: classify, _gather: gatherControls };
+  window.__jobFill = { run, undo, remember, clearUi, _classify: classify, _gather: gatherControls, _companySlug: companySlug, _questionKey: questionKey };
 })();

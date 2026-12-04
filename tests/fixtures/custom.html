@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<form id="f">
+  <label for="fn">First name</label><input id="fn">
+  <label for="hear">How did you hear about this job? *</label>
+  <select id="hear" required><option value="">Select…</option><option>LinkedIn</option><option>Referral</option><option>Company website</option></select>
+  <fieldset><legend>Have you previously worked at COMPANY? *</legend>
+    <label><input type="radio" name="prev" value="y">Yes</label><label><input type="radio" name="prev" value="n">No</label></fieldset>
+  <label for="notice">What is your notice period? *</label><input id="notice" required>
+  <label for="why">Why do you want to join COMPANY? *</label><textarea id="why" required></textarea>
+  <label for="good">What are you extremely good at?</label><textarea id="good"></textarea>
+  <label for="eeo">Gender</label><select id="eeo"><option value="">-</option><option>Female</option></select>
+</form>
+<script>
+  const co = new URLSearchParams(location.search).get('co') || 'Acme';
+  document.body.innerHTML = document.body.innerHTML.replaceAll('COMPANY', co);
+</script>
+</body></html>

@@ -88,7 +88,34 @@
     $('importMsg').textContent = n ? `Read ${source}: ${n} value(s) filled in below. Check the orange fields, add anything missing, then Save.` : `Nothing new found in ${source} (values you already entered are never overwritten).`;
   }
 
+  async function renderAnswers() {
+    const { answers = [] } = await chrome.storage.local.get('answers');
+    const box = $('answers');
+    if (!answers.length) { box.innerHTML = '<p class="muted">None yet.</p>'; return; }
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    box.innerHTML = answers.map((e, i) => `<div class="ans" data-i="${i}">
+        <div>${esc(e.label || e.q)}</div>
+        ${e.kind === 'textarea' ? `<textarea rows="2">${esc(e.a)}</textarea>` : `<input value="${esc(e.a)}">`}
+        <button class="del">Delete</button></div>`).join('');
+    box.querySelectorAll('.ans').forEach((row) => {
+      const i = +row.dataset.i;
+      row.querySelector('input, textarea').onchange = async (ev) => {
+        const { answers: cur = [] } = await chrome.storage.local.get('answers');
+        if (cur[i]) { cur[i].a = ev.target.value.trim(); await chrome.storage.local.set({ answers: cur.filter((x) => x.a) }); }
+        renderAnswers();
+      };
+      row.querySelector('.del').onclick = async () => {
+        const { answers: cur = [] } = await chrome.storage.local.get('answers');
+        cur.splice(i, 1);
+        await chrome.storage.local.set({ answers: cur });
+        renderAnswers();
+      };
+    });
+  }
+  chrome.storage.onChanged.addListener((ch) => { if (ch.answers) renderAnswers(); });
+
   async function init() {
+    renderAnswers();
     build();
     const { profile = {}, resumeFile: rf = null } = await chrome.storage.local.get(['profile', 'resumeFile']);
     write(profile);
@@ -124,14 +151,20 @@
       $('textBox').open = true;
     }
   };
-  $('export').onclick = () => {
-    const blob = new Blob([JSON.stringify({ profile: read() }, null, 2)], { type: 'application/json' });
+  $('export').onclick = async () => {
+    const { answers = [] } = await chrome.storage.local.get('answers');
+    const blob = new Blob([JSON.stringify({ profile: read(), answers }, null, 2)], { type: 'application/json' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'job-autofill-profile.json' });
     a.click();
   };
   $('importProfileBtn').onclick = () => $('importProfile').click();
   $('importProfile').onchange = async (e) => {
-    try { write(JSON.parse(await e.target.files[0].text()).profile); $('saved').textContent = 'Restored — click Save to keep it.'; }
+    try {
+      const b = JSON.parse(await e.target.files[0].text());
+      write(b.profile);
+      if (Array.isArray(b.answers)) await chrome.storage.local.set({ answers: b.answers });
+      $('saved').textContent = 'Restored — click Save to keep your profile.';
+    }
     catch (err) { $('saved').textContent = 'Not a valid backup file.'; }
   };
   init();

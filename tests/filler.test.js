@@ -19,12 +19,12 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser.close(); });
 
-async function fill(fixture, profile = PROFILE) {
+async function fill(fixture, profile = PROFILE, runOpts = {}) {
   const page = await browser.newPage();
   await page.goto('file://' + path.join(FIX, fixture));
   await page.addScriptTag({ path: path.join(EXT, 'lib/fields.js') });
   await page.addScriptTag({ path: path.join(EXT, 'content/filler.js') });
-  const summary = await page.evaluate(([p, r]) => window.__jobFill.run(p, r, { verifyDelay: 150 }), [profile, RESUME]);
+  const summary = await page.evaluate(([p, r, o]) => window.__jobFill.run(p, r, { verifyDelay: 150, ...o }), [profile, RESUME, runOpts]);
   const val = (sel) => page.$eval(sel, (el) => el.value);
   const selText = (sel) => page.$eval(sel, (el) => (el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : ''));
   const item = (title) => summary.items.find((i) => i.title.startsWith(title));
@@ -179,6 +179,61 @@ test('Running twice is idempotent', async () => {
   assert.equal(await page.$eval('#first_name', (e) => e.value), 'Ada');
   assert.ok(again.items.filter((i) => i.status === 'filled').every((i) => /^Already correct|^Attached/.test(i.message) || true));
   assert.equal(again.items.filter((i) => i.status === 'skip' && /First Name/.test(i.title)).length, 0);
+  await page.close();
+});
+
+test('Answer bank: answers saved at one company are reused at another', async () => {
+  // Company "Acme": nothing saved yet, so custom questions are flagged.
+  const a = await fill('custom.html?co=Acme', PROFILE, { company: 'acme' });
+  assert.equal(a.item('How did you hear').status, 'warn');
+  assert.match(a.item('How did you hear').message, /Remember my answers/);
+  // The user answers them on the page...
+  await a.page.selectOption('#hear', { label: 'LinkedIn' });
+  await a.page.check('input[name=prev][value=n]');
+  await a.page.fill('#notice', '2 weeks');
+  await a.page.fill('#why', 'I love Acme rockets.');
+  await a.page.fill('#good', 'Distributed systems.');
+  await a.page.selectOption('#eeo', { label: 'Female' });
+  // ...and clicks "Remember my answers".
+  const r = await a.page.evaluate(() => window.__jobFill.remember());
+  const qs = r.entries.map((e) => e.q);
+  assert.ok(qs.includes('have you previously worked at xcompanyx'), 'company name generalized');
+  assert.ok(!qs.some((q) => q.includes('gender')), 'sensitive answers never saved');
+  assert.ok(!qs.some((q) => q.includes('first name')), 'profile fields not duplicated');
+  assert.ok(!qs.some((q) => q.startsWith('why do you want')), 'company-specific essay not saved');
+  assert.equal(r.skipped.length, 1);
+  await a.page.close();
+
+  // Company "Globex": same questions get the saved answers.
+  const g = await fill('custom.html?co=Globex', { ...PROFILE, _answers: r.entries }, { company: 'globex' });
+  assert.equal(await g.page.$eval('#hear', (e) => e.options[e.selectedIndex].text), 'LinkedIn');
+  assert.equal(await g.page.$eval('input[name=prev][value=n]', (e) => e.checked), true);
+  assert.equal(await g.val('#notice'), '2 weeks');
+  assert.equal(await g.val('#good'), 'Distributed systems.');
+  assert.equal(await g.val('#why'), '', 'essay about a specific company is never reused');
+  assert.equal(await g.val('#eeo'), '');
+  assert.match(g.item('How did you hear').message, /^From your saved answers: LinkedIn/);
+  assert.equal(g.item('Have you previously worked at Globex').status, 'filled');
+  await g.page.close();
+});
+
+test('Answer bank: a saved option that no longer exists is flagged, not guessed', async () => {
+  const g = await fill('custom.html?co=Globex', { ...PROFILE, _answers: [{ q: 'how did you hear about this job', a: 'Indeed', kind: 'select' }] }, { company: 'globex' });
+  assert.equal(await g.val('#hear'), '');
+  assert.equal(g.item('How did you hear').status, 'warn');
+  await g.page.close();
+});
+
+test('Company name is read from application URLs', async () => {
+  const page = await browser.newPage();
+  await page.goto('file://' + path.join(FIX, 'traps.html'));
+  await page.addScriptTag({ path: path.join(EXT, 'lib/fields.js') });
+  await page.addScriptTag({ path: path.join(EXT, 'content/filler.js') });
+  const got = await page.evaluate(() => [
+    'https://job-boards.greenhouse.io/gitlab/jobs/1', 'https://jobs.lever.co/palantir/x/apply', 'https://jobs.ashbyhq.com/notion/x/application',
+    'https://nvidia.wd5.myworkdayjobs.com/en-US/x', 'https://careers-acme.icims.com/jobs/1', 'https://acme.bamboohr.com/careers/1',
+    'https://jobs.smartrecruiters.com/Visa/123', 'https://careers.airbnb.com/positions/1'].map((u) => window.__jobFill._companySlug(u)));
+  assert.deepEqual(got, ['gitlab', 'palantir', 'notion', 'nvidia', 'acme', 'acme', 'visa', 'airbnb']);
   await page.close();
 });
 
