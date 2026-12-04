@@ -390,6 +390,7 @@
   function profileValue(profile, key) {
     const v = profile[key];
     if (key === 'fullName' && !v && profile.firstName && profile.lastName) return `${profile.firstName} ${profile.lastName}`.trim();
+    if (key === 'location' && !v && profile.city) return [profile.city, profile.state].filter(Boolean).join(', ');
     return v == null ? '' : String(v).trim();
   }
 
@@ -591,6 +592,95 @@
     await sleep(250);
     if (el.getAttribute('aria-expanded') === 'true') close();
     return { text: pick.text };
+  }
+
+  // ---------- place search boxes ("Austin, Texas, United States") ----------
+
+  /** Type text one character at a time, as a person would, so search-as-you-type boxes react. */
+  function typeLikeUser(el, text) {
+    try { el.focus({ preventScroll: true }); } catch (_) {}
+    rawSet(el, '');
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+    for (const ch of text) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, bubbles: true, cancelable: true }));
+      rawSet(el, el.value + ch);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ch }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, bubbles: true }));
+    }
+  }
+
+  function clearTyped(el) {
+    rawSet(el, '');
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+  }
+
+  /** Where this place to search for: city, state, country from the profile (or parsed from "City, ST"). */
+  function placeOf(profile) {
+    let city = String(profile.city || '').trim(), state = String(profile.state || '').trim();
+    if (!city && profile.location) {
+      const parts = String(profile.location).split(',').map((x) => x.trim());
+      city = parts[0] || ''; if (!state) state = parts[1] || '';
+    }
+    return { city, state, country: String(profile.country || '').trim() };
+  }
+
+  /** Does a suggestion like "Austin, Texas, United States" or "Austin, TX, USA" mean exactly this place? */
+  function placeMatches(text, place) {
+    const parts = String(text).split(',').map((x) => norm(x)).filter(Boolean);
+    if (!parts.length || parts[0] !== norm(place.city)) return false;
+    const rest = parts.slice(1);
+    if (place.state) {
+      const st = new Set(F.aliasesFor('state', place.state));
+      if (!rest.some((r) => st.has(r))) return false;
+    }
+    const myCountry = place.country ? F.canonicalCountry(place.country) : '';
+    for (const r of rest) {
+      const c = F.canonicalCountry(r);
+      const isCountry = F.COUNTRY_ALIASES.some((g) => g.includes(r));
+      if (isCountry && myCountry && c !== myCountry) return false;
+    }
+    return true;
+  }
+
+  function placeOptions(el, before) {
+    const opts = visibleOptions(el, before);
+    if (opts.length) return opts;
+    const scope = el.closest('li, [class*=field], [class*=question]') || (el.parentElement && el.parentElement.parentElement);
+    if (!scope) return [];
+    return [...scope.querySelectorAll('[class*=dropdown-results] > *, [class*=dropdown-location], [class*=suggestion], [class*=result-item]')]
+      .filter((o) => isVisible(o) && !before.has(o) && textOf(o));
+  }
+
+  async function fillPlace(c, profile) {
+    const el = c.el;
+    const place = placeOf(profile);
+    if (!place.city) return { reason: 'Set your City in the profile so this can be searched.' };
+    const before = new Set([...document.querySelectorAll('[role=option], [class*=dropdown-results] > *')].filter(isVisible));
+    for (const query of [place.city, place.state ? `${place.city}, ${place.state}` : null].filter(Boolean)) {
+      typeLikeUser(el, query);
+      let opts = await waitFor(() => { const o = placeOptions(el, before); return o.length ? o : null; }, 5000);
+      if (!opts) continue;
+      await sleep(400); // let the list finish updating for the full query
+      opts = placeOptions(el, before);
+      const hits = opts.filter((o) => placeMatches(textOf(o) || o.textContent, place));
+      if (hits.length === 1) {
+        const label = (textOf(hits[0]) || hits[0].textContent).trim();
+        clickLikeUser(hits[0]);
+        await sleep(300);
+        try { el.blur(); } catch (_) {}
+        return { text: label };
+      }
+      if (hits.length > 1) { clearTyped(el); return { reason: `Several places match ${place.city} — please pick yours.` }; }
+    }
+    clearTyped(el);
+    try { el.blur(); } catch (_) {}
+    return { reason: `No suggestion matched ${[place.city, place.state, place.country].filter(Boolean).join(', ')} — please pick your location.` };
+  }
+
+  /** The value a place box shows after choosing (text box value, or the dropdown's displayed value). */
+  function placeShown(c) {
+    return c.kind === 'combo' ? (comboShownValue(c) || c.el.value) : c.el.value;
   }
 
   // ---------- Yes/No button pairs (Ashby & co.) ----------
@@ -798,6 +888,15 @@
           continue;
         }
 
+        const isPlaceKey = k === 'location' || k === 'city';
+        if (isPlaceKey && (c.kind === 'combo' || (c.kind === 'text' && looksLikeTypeahead(c.el)))) {
+          const r = await fillPlace(c, profile);
+          if (!r.text) { push(c, 'warn', r.reason); continue; }
+          usedKeys.set(k, c);
+          push(c, 'filled', r.text, { key: k, intended: r.text, place: true });
+          continue;
+        }
+
         if (c.kind === 'text' || c.kind === 'textarea') {
           const el = c.el;
           if (looksLikeTypeahead(el)) { push(c, 'warn', `Search-as-you-type field — type "${value}" and pick from the list.`); continue; }
@@ -845,7 +944,12 @@
         if (it.status !== 'filled' || it.already) continue;
         const c = it.ctrl;
         let ok = false, actual = '';
-        if (c.kind === 'file') { ok = fileShown(c, it.message.replace(/^Attached /, '')); actual = ok ? 'attached' : 'not shown'; }
+        if (it.place) {
+          // The box must show the chosen place (city at least), and a hidden "selected" field, if any, must be set.
+          actual = placeShown(c);
+          const sel = c.el.parentElement && c.el.parentElement.querySelector('input[type=hidden][name^="selected" i]');
+          ok = norm(actual).startsWith(norm(it.intended.split(',')[0])) && (!sel || !!sel.value);
+        } else if (c.kind === 'file') { ok = fileShown(c, it.message.replace(/^Attached /, '')); actual = ok ? 'attached' : 'not shown'; }
         else if (c.kind === 'radio') { ok = it.intended.checked && it.intended.isConnected; actual = ok ? 'selected' : 'not selected'; }
         else if (c.kind === 'buttons') {
           const sel = pairSelected(c.els);

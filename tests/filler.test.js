@@ -182,6 +182,32 @@ test('Running twice is idempotent', async () => {
   await page.close();
 });
 
+test('Location search boxes: picks the one suggestion matching city, state and country', async () => {
+  const lev = await fill('places.html?only=lever');
+  assert.equal(await lev.val('#location-input'), 'Austin, TX, USA');
+  assert.ok(await lev.val('#selected-location'), 'Lever-style hidden selection is set');
+  assert.equal(lev.item('Current location').status, 'filled');
+  await lev.page.close();
+  const gh = await fill('places.html?only=combo');
+  assert.equal(await gh.page.$eval('#loc2-value', (e) => e.textContent), 'Austin, Texas, United States');
+  assert.equal(gh.item('Location (City)').status, 'filled');
+  await gh.page.close();
+});
+
+test('Location search boxes: no state in profile -> several Austins -> flagged and cleared', async () => {
+  const { page, val, item } = await fill('places.html?only=lever', { ...PROFILE, state: '', location: '' });
+  assert.equal(await val('#location-input'), '', 'typed text is cleared');
+  assert.match(item('Current location').message, /Several places/);
+  await page.close();
+});
+
+test('Location search boxes: a place that is not offered is flagged, never approximated', async () => {
+  const { page, val, item } = await fill('places.html?only=lever', { ...PROFILE, city: 'Austin', state: 'NV', location: '' });
+  assert.equal(await val('#location-input'), '');
+  assert.match(item('Current location').message, /No suggestion matched/);
+  await page.close();
+});
+
 test('Answer bank: answers saved at one company are reused at another', async () => {
   // Company "Acme": nothing saved yet, so custom questions are flagged.
   const a = await fill('custom.html?co=Acme', PROFILE, { company: 'acme' });

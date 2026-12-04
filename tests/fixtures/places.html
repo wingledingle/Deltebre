@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<form>
+  <!-- Lever-style: plain text box + hidden selected value + results list -->
+  <div class="application-question"><label for="location-input">Current location *</label>
+    <div class="application-field">
+      <input id="location-input" type="text" name="location" required>
+      <input id="selected-location" type="hidden" name="selectedLocation">
+      <div class="dropdown-container"><div class="dropdown-results"></div></div>
+    </div></div>
+
+  <!-- react-select / Ashby-style ARIA combobox -->
+  <div class="field"><label id="loc2-label" for="loc2">Location (City) *</label>
+    <div class="select-shell"><div class="control"><span class="single-value" id="loc2-value"></span>
+      <input id="loc2" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="loc2-label" aria-controls="loc2-list">
+    </div><div id="loc2-list" role="listbox"></div></div></div>
+</form>
+<script>
+const only = new URLSearchParams(location.search).get('only');
+if (only === 'combo') document.querySelector('.application-question').remove();
+if (only === 'lever') document.querySelector('.field').remove();
+const PLACES_LEVER = ['Austin, TX, USA', 'Austin, MN, USA', 'Austin, IN, USA'];
+const PLACES_GH = ['Austin, Texas, United States', 'Austintown, Ohio, United States', 'Austin, Minnesota, United States', 'Taman Mount Austin, Johor, Malaysia'];
+const lev = document.getElementById('location-input'), res = document.querySelector('.dropdown-results');
+let t1;
+if (lev) lev.addEventListener('input', () => {
+  document.getElementById('selected-location').value = '';
+  clearTimeout(t1); t1 = setTimeout(() => {            // results arrive after a network-like delay
+    const q = lev.value.toLowerCase();
+    res.innerHTML = q.length < 2 ? '' : PLACES_LEVER.filter((p) => p.toLowerCase().startsWith(q.split(',')[0])).map((p) => `<div class="dropdown-location">${p}</div>`).join('');
+  }, 300);
+});
+if (res) res.addEventListener('click', (e) => {
+  const d = e.target.closest('.dropdown-location'); if (!d) return;
+  lev.value = d.textContent; document.getElementById('selected-location').value = JSON.stringify({ name: d.textContent }); res.innerHTML = '';
+});
+const cb = document.getElementById('loc2'), list = document.getElementById('loc2-list');
+let t2;
+if (cb) cb.addEventListener('input', () => {
+  cb.setAttribute('aria-expanded', 'true');
+  clearTimeout(t2); t2 = setTimeout(() => {
+    const q = cb.value.toLowerCase();
+    list.innerHTML = PLACES_GH.filter((p) => p.toLowerCase().includes(q.split(',')[0])).map((p, i) => `<div role="option" id="o${i}">${p}</div>`).join('');
+  }, 400);
+});
+if (list) list.addEventListener('click', (e) => {
+  const o = e.target.closest('[role=option]'); if (!o) return;
+  document.getElementById('loc2-value').textContent = o.textContent; cb.value = ''; list.innerHTML = ''; cb.setAttribute('aria-expanded', 'false');
+});
+</script></body></html>

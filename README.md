@@ -42,8 +42,9 @@ The rules it follows:
   future") it asks you.
 - **Eligibility answers are country-aware.** "Authorized to work in Germany?" isn't answered unless
   Germany is in your profile's country list.
-- **Search-as-you-type fields** (like Greenhouse's location box) are flagged with the value to type,
-  because typing without picking a suggestion leaves the field invalid.
+- **Location search boxes** (Greenhouse, Lever, Ashby): it types your city and picks the one suggestion
+  whose city, state *and* country match your profile, so it never picks Austin, Minnesota. If none match,
+  or several do, it clears what it typed and flags the field.
 - **Values that are too long** for a box's character limit are flagged, not cut short.
 - **One field per profile value.** If a second "Phone" box shows up, it's flagged, not filled again.
   The exception is "Confirm email".
