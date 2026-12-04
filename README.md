@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **48 local sources** (44 live, 4 seasonal), crawled politely within each site's robots.txt, then
+**Every free and paid event in Denver, every day**, gathered automatically from **49 local sources** (45 live, 4 seasonal), crawled politely within each site's robots.txt, then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -44,7 +44,7 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 
 | Type | Sources | Method |
 |---|---|---|
-| Aggregators | Do303, Eventbrite (plus 49 scene keyword searches), Meetup (city page plus 23 scene topic pages), Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, JSON-LD, HTML |
+| Aggregators | Do303, Eventbrite (plus a separate source of 49 scene keyword searches looking 6 months ahead), Meetup (city page plus 23 scene topic pages), Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, JSON-LD, HTML |
 | Underground & scenes | 19hz (electronic, rave and bass listings with genres), Denver Roller Derby (Humanitix), PDGA disc golf tournaments and leagues | HTML tables, JSON-LD |
 | Libraries & universities | Jefferson County Public Library, Arapahoe Libraries, MSU Denver | BiblioCommons API, JSON-LD |
 | Music venues | Red Rocks, Oriental Theater, HQ, Cervantes', Globe Hall, Larimer Lounge, Lost Lake, Swallow Hill | JSON-LD, RHP plugin HTML, HTML |
