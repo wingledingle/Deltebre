@@ -240,3 +240,134 @@ def nightly_tours(ctx: Ctx, src: Source) -> Iterator[Event]:
                         f"page. Book a specific night on their site.",
             is_free=False, tags=["nightly"], categories=["Learning & Talks"], source_id=url.rstrip("/").rsplit("/", 1)[-1],
         )
+
+
+# --------------------------------------------------------------------------- RiNo Art District
+_MON = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                                     "dec"), 1)}
+
+
+def rino(ctx: Ctx, src: Source) -> Iterator[Event]:
+    """RiNo Art District's member-events listing (CityKit 'evcard' cards): category, title, one-line summary,
+    '6pm - 10:30pm / Venue', and either a single date box or a 'Nov 5 — To — Jan 3' range."""
+    from urllib.parse import urljoin
+    from ..normalize import infer_year
+    ref = ctx.start.date()
+    for path in src.config.get("paths", ["/do"]):
+        s = soup(ctx.http.get(urljoin(src.homepage, path), ttl=6 * 3600))
+        for a in s.select("a.evcard[href]"):
+            title = clean_text(a.select_one(".evcard-content-headline").get_text(" ", strip=True)
+                               if a.select_one(".evcard-content-headline") else "")
+            if not title:
+                continue
+            texts = [t.get_text(" ", strip=True) for t in a.select(".evcard-content-text")]
+            summary = next((t for t, el in zip(texts, a.select(".evcard-content-text")) if el.find("i")), "")
+            when_where = next((t for t in texts if t != summary), "")
+            tpart, _, venue = when_where.partition(" / ")
+            times = re.findall(r"\d{1,2}(?::\d{2})?\s*[ap]m", tpart, re.I)
+            st_t, en_t = (parse_time(times[0]) if times else None), (parse_time(times[1]) if len(times) > 1 else None)
+            box = a.select_one(".evcard-date-box")
+            if box is None:
+                continue
+            ranges = [r.get_text(" ", strip=True) for r in box.select(".evcard-date-range")]
+            try:
+                if ranges:
+                    (m0, d0), (m1, d1) = [re.match(r"([A-Za-z]{3})\w*\s+(\d{1,2})", r).groups() for r in ranges[:2]]
+                    end_d = infer_year(_MON[m1.lower()], int(d1), ref)
+                    start_d = date(end_d.year, _MON[m0.lower()], int(d0))
+                    if start_d > end_d:
+                        start_d = date(end_d.year - 1, start_d.month, start_d.day)
+                else:
+                    m0 = box.select_one(".evcard-date-month").get_text(strip=True)
+                    d0 = box.select_one(".evcard-date-day").get_text(strip=True)
+                    start_d = end_d = infer_year(_MON[m0[:3].lower()], int(d0), ref)
+            except (AttributeError, KeyError, ValueError, TypeError):
+                continue
+            start = combine(start_d, st_t)
+            end = combine(end_d, en_t) if (end_d != start_d or en_t) else None
+            if end and end <= start:
+                end = end + timedelta(days=1) if end_d == start_d else None
+            sub = a.select_one(".evcard-content-subhead")
+            img = a.select_one("[data-src]")
+            yield Event(source=src.key, source_id=a["href"].rstrip("/").rsplit("/", 1)[-1] + (
+                        "" if ranges else f"-{start_d.isoformat()}"), title=title, start=start, end=end,
+                        all_day=st_t is None, url=urljoin(src.homepage, a["href"]), description=summary,
+                        venue=clean_text(venue) or "RiNo Art District", image=img["data-src"] if img else "",
+                        tags=[sub.get_text(strip=True)] if sub else [])
+
+
+# --------------------------------------------------------------------------- stated weekly schedules
+_DOW = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+_SEASON = re.compile(
+    r"((?:\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s*(?:\+|,|&|and)?\s*)+)"         # SATURDAYS + SUNDAYS / SAT + SUN
+    r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\s*(?:—|–|-|&mdash;)\s*"                          # 12pm —
+    r"([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\s+(?:to|through|-|–)\s+([a-z]+)\s+(\d{1,2})", re.I)  # Dec 1st to Mar 14th
+
+
+_DAYS_RE = r"((?:\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s*(?:\+|,|&|and)?\s*)+)"
+_TIME_RE = r"(\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)"
+_YEAR_ROUND = re.compile(r"\b(?:weekly|every week)\b[^.]{0,20}?\bon\s+" + _DAYS_RE + r"\s*at\s+([^.(]{3,80}?)\s*"
+                         r"(?:\([^)]*\))?\s*from\s+" + _TIME_RE + r"\s*(?:to|-|–)\s*" + _TIME_RE, re.I)
+
+
+def weekly_tours(ctx: Ctx, src: Source) -> Iterator[Event]:
+    """Tours whose own page states a seasonal weekly schedule ('SATURDAYS + SUNDAYS 12pm — December 1st to
+    March 14th'). One event per stated departure in the window. A page whose wording no longer matches yields
+    nothing (and a warning) rather than a guessed schedule. Also reads year-round statements ('We fight weekly,
+    on Sundays at James A Bible Park ... from 1pm to 4pm'). config: tours=[{url, title, venue?, address?,
+    anchor?}] where anchor limits the search to the text after it (one chapter in a directory page)."""
+    from datetime import datetime
+    for tour in src.config["tours"]:
+        raw = ctx.http.get(tour["url"], ttl=24 * 3600)
+        s = soup(raw)
+        for x in s(["script", "style"]):
+            x.decompose()
+        text = html_lib.unescape(re.sub(r"\s+", " ", s.get_text(" ")))
+        if tour.get("anchor"):
+            i = text.find(tour["anchor"])
+            text = text[i:i + 700] if i >= 0 else ""
+        seasons = list(_SEASON.finditer(text))
+        weekly = None if seasons else _YEAR_ROUND.search(text)
+        if not seasons and not weekly:
+            ctx.warn(f"no stated schedule found on {tour['url']}")
+            continue
+        hrs = re.search(r"runs? (?:approximately|about)?\s*(one|two|three|1|2|3|1\.5)\s*hours?", text, re.I)
+        dur = {"one": 1, "two": 2, "three": 3}.get(hrs.group(1).lower(), None) if hrs else None
+        dur = dur or (float(hrs.group(1)) if hrs else None)
+        meet = re.search(r"we meet (?:at|in front of) (?:the )?([^.]{4,60}?)\.", text, re.I)
+        d = ctx.start.date()
+        if weekly:
+            days = {list(_DOW).index(next(n for n in _DOW if n.startswith(k.lower())))
+                    for k in re.findall(r"\b(mon|tue|wed|thu|fri|sat|sun)", weekly.group(1), re.I)}
+            t0, t1 = parse_time(weekly.group(3).replace(".", "")), parse_time(weekly.group(4).replace(".", ""))
+            while d <= ctx.end.date():
+                if d.weekday() in days:
+                    start = combine(d, t0)
+                    yield Event(source=src.key, source_id=f"{tour['title']}-{d.isoformat()}", title=tour["title"],
+                                start=start, end=combine(d, t1) if t1 and t1 > t0 else None, url=tour["url"],
+                                description=clean_text(weekly.group(0)) + ".",
+                                venue=tour.get("venue") or clean_text(weekly.group(2)),
+                                address=tour.get("address", ""), tags=["weekly"])
+                d += timedelta(days=1)
+            continue
+        while d <= ctx.end.date():
+            for m in seasons:
+                days = {list(_DOW).index(next(n for n in _DOW if n.startswith(k.lower())))
+                        for k in re.findall(r"\b(mon|tue|wed|thu|fri|sat|sun)", m.group(1), re.I)}
+                try:
+                    m0, d0 = _MON[m.group(3)[:3].lower()], int(m.group(4))
+                    m1, d1 = _MON[m.group(5)[:3].lower()], int(m.group(6))
+                except KeyError:
+                    continue
+                md, lo, hi = (d.month, d.day), (m0, d0), (m1, d1)
+                in_season = lo <= md <= hi if lo <= hi else (md >= lo or md <= hi)   # seasons can wrap the year
+                if in_season and d.weekday() in days:
+                    t = parse_time(m.group(2).replace(".", ""))
+                    start = combine(d, t)
+                    yield Event(source=src.key, source_id=f"{tour['title']}-{d.isoformat()}", title=tour["title"],
+                                start=start, end=start + timedelta(hours=dur) if dur else None, url=tour["url"],
+                                description=clean_text(m.group(0)) + ". " + (f"Meets at {meet.group(1)}." if meet else ""),
+                                venue=tour.get("venue") or (clean_text(meet.group(1)) if meet else ""),
+                                address=tour.get("address", ""), tags=["weekly"])
+                    break
+            d += timedelta(days=1)

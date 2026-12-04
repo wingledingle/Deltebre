@@ -230,8 +230,8 @@ def scenes():
                 stats[r["scene"]] = dict(r)
             samples: dict[str, list[str]] = {}
             for r in con.execute(
-                    "SELECT es.scene, e.title FROM event_scenes es JOIN events e USING (id) WHERE e.day >= ? "
-                    "ORDER BY e.start", (today,)):
+                    "SELECT es.scene, e.title FROM event_scenes es JOIN events e USING (id) "
+                    "WHERE e.day >= ? OR COALESCE(e.end, '') >= ? ORDER BY e.ongoing, e.start", (today, today)):
                 lst = samples.setdefault(r["scene"], [])
                 if len(lst) < 3 and r["title"] not in lst:
                     lst.append(r["title"])

@@ -193,3 +193,32 @@ def test_squarespace_12hr_template_times():
     assert all(e.end is None or (e.end.hour, e.end.minute) != (23, 59) for e in evs if e.end and e.end.date() == e.start.date())
     from denver_events.pipeline import JUNK
     assert JUNK.search("CLOSED for the Holidays!!")
+
+
+def test_rino_evcards_single_days_and_ranges():
+    s = Source("rino", "RiNo", "https://rinoartdistrict.org", "rino", "x")
+    evs = check_events(list(underground.rino(ctx({"rinoartdistrict": "rino.html"}, start=datetime(2026, 12, 4, tzinfo=TZ)), s)), 30)
+    k = next(e for e in evs if "Krampusnacht" in e.title)
+    assert (k.start.month, k.start.day, k.start.hour) == (12, 5, 19) and k.venue == "Bierstadt Lagerhaus"
+    assert any(e.end and (e.end - e.start).days > 20 for e in evs), "date-range cards should keep their end date"
+
+
+def test_weekly_tour_schedule_follows_the_stated_season():
+    s = Source("gt", "Graffiti", "https://www.denvergraffititour.com", "weekly_tours", "x",
+               config={"tours": [{"url": "https://www.denvergraffititour.com/original-tour", "title": "Graffiti Tour"}]})
+    evs = check_events(list(underground.weekly_tours(ctx({"denvergraffititour": "graffititour.html"},
+                                                         start=datetime(2026, 11, 23, tzinfo=TZ)), s)), 10)
+    assert all(e.start.weekday() in (5, 6) for e in evs)
+    nov = [e for e in evs if e.start.month == 11]
+    dec = [e for e in evs if e.start.month == 12]
+    assert nov and all(e.start.hour == 10 for e in nov), "10am through Nov 30"
+    assert dec and all(e.start.hour == 12 for e in dec), "12pm from Dec 1"
+    assert "Love This City" in evs[0].venue
+
+
+def test_weekly_year_round_statement_in_a_directory_page():
+    evs = check_events(list(underground.weekly_tours(ctx({"dagorhir.com": "dagorhir.html"}), src("dagorhir"))), 6)
+    assert all(e.start.weekday() == 6 and e.start.hour == 13 and e.end.hour == 16 for e in evs)
+    assert evs[0].venue.startswith("James A Bible Park")
+    from denver_events.scenes import scenes_for
+    assert "larp" in scenes_for(evs[0].title)

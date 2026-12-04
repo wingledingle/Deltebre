@@ -102,7 +102,9 @@ SCENES: list[Scene] = [
     Scene("larp", "LARP", FANDOM, r"\b(larp\w*|live[- ]action role|boffer|foam (sword|combat)|belegarth|amtgard|dagorhir)\b"),
     Scene("steampunk", "Steampunk", FANDOM, r"\b(steampunk|victorian (ball|costume)|clockwork)\b"),
     Scene("renfaire", "Renaissance faire / medieval", FANDOM, r"\b(renaissance (faire|festival)|ren ?faire|medieval|"
-          r"jousting|sca\b|society for creative anachronism)\b"),
+          r"jousting|sca\b|society for creative anachronism|barony of \w+|kingdom of the outlands|crown tournament|"
+          r"armou?red combat|rapier (practice|combat)|hema\b|historical (european martial arts|fencing)|"
+          r"boar'?s head (feast|banquet))\b"),
     Scene("horror", "Horror fandom", FANDOM, r"\b(horror|haunted|creature feature|slasher|zombie|scream (fest|night)|"
           r"spooky|cryptid)\b", title_only=True),
     Scene("kpop", "K-pop", FANDOM, r"\b(k-?pop|kpop|bts\b|blackpink|stray kids|enhypen|k-?drama|korean pop)\b", title_only=True),
@@ -183,7 +185,8 @@ SCENES: list[Scene] = [
     Scene("craftbeer", "Craft beer nerds", OTHER, r"\b(beer (fest\w*|release|dinner|tasting|week)|tap takeover|"
           r"firkin|cask night|homebrew\w*|barrel-?aged|ipa release|brewer'?s night)\b", title_only=True),
     Scene("urbex", "Urban exploration / hidden history", OTHER, r"\b(urban explor\w*|urbex|underground tour|"
-          r"tunnel tour|abandoned|ghost tour|haunted (tour|walk|history)|hidden denver|secret (tour|history))\b"),
+          r"tunnel tour|abandoned|ghost tours?|haunted (bus |pub |walking )?(tours?|walk|crawl|history)|hidden denver|"
+          r"secret (tour|history)|walking tours?|history (walk|tour)s?|historic(al)? (walk|tour)s?)\b"),
 ]
 assert len(SCENES) == 77, len(SCENES)
 assert len({s.key for s in SCENES}) == 77

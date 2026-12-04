@@ -37,6 +37,8 @@ ADAPTERS = {
     "pdga": underground.pdga,
     "meetup_groups": underground.meetup_groups,
     "nightly_tours": underground.nightly_tours,
+    "rino": underground.rino,
+    "weekly_tours": underground.weekly_tours,
     "redrocks": venues.redrocks,
     "denverzoo": venues.denverzoo,
     "dcpa": venues.dcpa,
@@ -190,6 +192,8 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             ev.title = clean_title(ev.title)
             if not ev.title or (excl and excl.search(ev.title)):
                 continue
+            if src.config.get("require_address") and not (ev.address or "").strip() and ev.lat is None:
+                continue   # region-wide calendars: an event with no stated place can't be shown to be in Denver
             if re.search(r"\b(cancel+ed|postponed)\b", ev.title, re.I) or JUNK.search(ev.title):
                 ctx.stats["junk"] = ctx.stats.get("junk", 0) + 1
                 continue

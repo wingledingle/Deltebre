@@ -1,6 +1,6 @@
 # Mile High Happenings
 
-**Every free and paid event in Denver, every day**, gathered automatically from **54 local sources** (50 live, 4 seasonal), crawled politely within each site's robots.txt, then
+**Every free and paid event in Denver, every day**, gathered automatically from **58 local sources** (54 live, 4 seasonal), crawled politely within each site's robots.txt, then
 normalized, sorted into free or paid, categorized, de-duplicated across sources, and served in a fast, mobile-friendly calendar.
 
 ![Desktop day view](docs/screenshots/01-desktop-day.png)
@@ -45,7 +45,7 @@ Refresh daily with cron: `15 5 * * * cd /path/scraper && python -m denver_events
 | Type | Sources | Method |
 |---|---|---|
 | Aggregators | Do303, Eventbrite (plus a separate source of 49 scene keyword searches looking 6 months ahead), Meetup (city page, 23 scene topic pages, and 68 scene groups), Songkick (every Denver concert), Visit Denver, AllEvents, Westword | SvelteKit data API, server-rendered JSON, JSON-LD, HTML |
-| Underground & scenes | 19hz (electronic, rave and bass listings with genres), Out x Out (LGBTQ+ nightlife), Denver Roller Derby (Humanitix), PDGA disc golf tournaments and leagues, Akihabara Arcade (fighting-game brackets), Ghost City Tours and US Ghost Adventures (nightly ghost tours, listed once as ongoing) | HTML tables, JSON-LD, Meetup page data, stated schedules |
+| Underground & scenes | 19hz (electronic, rave and bass listings with genres), Out x Out (LGBTQ+ nightlife), Denver Roller Derby (Humanitix), PDGA disc golf tournaments and leagues, Akihabara Arcade (fighting-game brackets), Ghost City Tours and US Ghost Adventures (nightly ghost tours, listed once as ongoing), RiNo Art District, Denver Graffiti Tour and Dagorhir Skyreach (weekly schedules stated on their own pages), SCA Kingdom of the Outlands (medieval) | HTML tables, JSON-LD, Meetup page data, stated schedules |
 | Libraries & universities | Jefferson County Public Library, Arapahoe Libraries, MSU Denver | BiblioCommons API, JSON-LD |
 | Music venues | Red Rocks, Oriental Theater, HQ, Cervantes', Globe Hall, Larimer Lounge, Lost Lake, Swallow Hill | JSON-LD, RHP plugin HTML, HTML |
 | Comedy & theatre | Denver Center for the Performing Arts, Denver Improv, Denver Comedy Lounge, Buntport Theater | HTML, JSON-LD, The Events Calendar API |
@@ -75,9 +75,10 @@ Sites I checked but didn't add:
 - Resident Advisor returns 403; Dice has no public city page; start.gg (fighting-game brackets) and Meetup's
   search pages disallow crawling in robots.txt.
 - Bandsintown, Tracks and flodenver return 403. Su Teatro and WhimsyCon disallow crawling.
-- Historic Denver's walking tours and the Denver Graffiti Tour book through FareHarbor/Wix, whose booking pages are
-  disallowed or carry no schedule. USA BMX track schedules load from an undocumented app API (and the metro tracks
-  are closed for winter).
+- Historic Denver's walking tours book through FareHarbor, whose booking pages robots.txt disallows (their tours
+  still arrive via Do303). Caerthe (SCA) and Dagorhir's Google Calendars are robots-disallowed; Front Porch NE
+  serves a bot challenge. USA BMX track schedules load from an undocumented app API, which I didn't use, and the
+  metro tracks are closed for winter, so BMX is the one scene with nothing listed.
 - Meetup groups with no upcoming events right now (checked, kept out until they post): Caerthe (SCA), Amtgard Denver,
   Denver LARP Community, Victorian Society of Colorado. AnomalyCon (steampunk) ended in 2017; Alliance and Dystopia
   Rising LARP run in Ward, outside the metro, with no 2027 dates yet.
@@ -114,7 +115,7 @@ The image ships with the current dataset, refreshes itself every 24 hours (`REFR
 ## Tests
 
 ```bash
-python -m pytest -q                       # 224 tests: normalization, dedup, geo, robots, adapters on real pages, API, security
+python -m pytest -q                       # 232 tests: normalization, dedup, geo, robots, adapters on real pages, API, security
 node tests/ui-verify.js docs/screenshots  # 29 browser checks incl. axe-core at desktop + phone width (server must be running)
 ```
 

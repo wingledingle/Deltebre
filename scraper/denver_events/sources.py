@@ -98,7 +98,7 @@ DENVER: list[Source] = [
           "denhac-hackerspace", "front-range-maker-meetup", "denver-metal-music-meetup", "denver-record-club",
           "denvan", "church-of-witchcraft-denver", "themorriganscoven", "druidry-centered-womens-circle-events",
           "celtic-spirituality-in-colorado", "coloradorosicrucians", "denver-tarot-geeks", "denvertarot",
-          "tarot-explorers", "tarot-unicorns-coffee", "denver-astrologers", "psychicplayground",
+          "tarot-explorers", "denver-astrologers", "psychicplayground",
           "denver-psychic", "denver-rpg", "denver_rpg_gamers_group", "dungeons-and-dragons-denver",
           "denver-dungeons-dragons-newbie-sessions", "lords-of-chaos-gaming-society", "mountain-meeple", "ms-meeple-den",
           "north-denver-board-games", "cap-hill-board-game-night", "denver-gay-board-game-social", "sapphicsociety",
@@ -121,6 +121,29 @@ DENVER: list[Source] = [
                        "https://ghostcitytours.com/denver/denver-after-dark-tour/",
                        "https://ghostcitytours.com/denver/haunted-pub-crawl/",
                        "https://usghostadventures.com/denver-ghost-tour/"]}),
+    S("rino", "RiNo Art District", "https://rinoartdistrict.org", "rino", "CityKit event cards (HTML)", "community",
+      config={"paths": ["/do"]}, default_address="RiNo Art District, Denver, CO"),
+    # The tour's own pages state the schedule ("SATURDAYS + SUNDAYS 12pm — December 1st to March 14th").
+    S("graffititour", "Denver Graffiti Tour (street art)", "https://www.denvergraffititour.com", "weekly_tours",
+      "Stated weekly schedule (HTML)", "venue", config={"tours": [
+          {"url": "https://www.denvergraffititour.com/original-tour",
+           "title": "Denver Graffiti Original Tour (RiNo street art walk)", "address": "RiNo Art District, Denver, CO"},
+          {"url": "https://www.denvergraffititour.com/north-rino-tour",
+           "title": "Denver Graffiti North RiNo Tour (street art walk)", "address": "RiNo Art District, Denver, CO"}]}),
+    # Dagorhir's chapter directory states the Denver chapter's standing practice ("We fight weekly, on Sundays at
+    # James A Bible Park ... from 1pm to 4pm"). The chapter's Google Calendar is robots-disallowed.
+    S("dagorhir", "Dagorhir Skyreach (foam-combat LARP)", "https://dagorhir.com/chapters", "weekly_tours",
+      "Stated weekly schedule (HTML)", "community", default_free=True, config={"tours": [
+          {"url": "https://dagorhir.com/chapters", "anchor": "Skyreach | Denver",
+           "title": "Dagorhir Skyreach foam-combat LARP practice",
+           "address": "James A. Bible Park, E Yale Ave between Monaco Pkwy & Quebec St, Denver, CO"}]}),
+    # The SCA kingdom covering Colorado (Denver is the Barony of Caerthe). Its robots.txt disallows query strings,
+    # so the REST API is out; the calendar's list view paginates by path and carries JSON-LD.
+    S("outlands", "SCA Kingdom of the Outlands (medieval)", "https://www.outlands.org", "jsonld",
+      "The Events Calendar list view (JSON-LD)", "community",
+      config={"urls": ["https://www.outlands.org/events/list/"], "horizon_days": 180, "max_pages": 8,
+              "require_address": True,
+              "page_url": "https://www.outlands.org/events/list/page/{page}/"}),
     S("pdga", "PDGA disc golf tournaments", "https://www.pdga.com/tour/search?State[]=CO", "pdga", "HTML table", "sports",
       config={"extra_cities": ["Brighton"], "horizon_days": 120}),
 

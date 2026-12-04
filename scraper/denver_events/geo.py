@@ -57,8 +57,37 @@ def address_city(address: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+_STATES = (r"AL|AK|AZ|AR|CA|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|"
+           r"OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY")
+_OTHER_STATE = re.compile(
+    r",\s*(?:" + _STATES + r")\b(?:\s*,?\s*\d{5})?\s*(?:,\s*(?:US|USA|United States))?\s*$|"
+    r"\b(Alabama|Alaska|Arizona|Arkansas|California|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|"
+    r"Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|"
+    r"Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|"
+    r"Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|"
+    r"Washington|West Virginia|Wisconsin|Wyoming)\b\s*,?\s*\d{5}", re.I)
+# Colorado ZIPs outside the metro: Boulder county (803xx), northern Front Range (805xx), the mountains, the
+# Springs, Pueblo and the Western Slope (807-816xx), and the mountain 804xx towns past Golden.
+_METRO_804 = {"80401", "80402", "80403", "80419", "80465", "80454", "80457"}   # Golden, Morrison/Red Rocks
+
+
+def _outside_by_address(address: str) -> bool:
+    a = address or ""
+    metro_named = re.search(r"\bdenver\b", a, re.I) or _SUBURB_RE.search(a)
+    if _OTHER_STATE.search(a) and not metro_named:   # feeds mislabel the state ("Denver, DE, 80202")
+        return True                                   # "Cheyenne, Wyoming, 82007", "Nashville, TN"
+    m = re.search(r"\b(8[01]\d{3})(?:-\d{4})?\b(?!.*\b8[01]\d{3}\b)", a)
+    if not m or not re.search(r"\b(CO|Colorado)\b", a, re.I):
+        return False
+    z = m.group(1)
+    return z[:3] in ("803", "805", "807", "808", "809", "810", "811", "812", "813", "814", "815", "816") or \
+        (z[:3] == "804" and z not in _METRO_804)
+
+
 def in_metro(ev: Event) -> bool:
     city = address_city(ev.address)
+    if _outside_by_address(ev.address):
+        return False
     # A stated city is more reliable than coordinates (some feeds geocode unknown venues to downtown Denver).
     if city and OUTSIDE_CITIES.fullmatch(city.lower()):
         return False

@@ -748,3 +748,16 @@ def test_partial_run_merges_against_other_sources(tmp_path):
     rows = sqlite3.connect(db).execute("SELECT source, also_on FROM events").fetchall()
     assert len(rows) == 1, rows
     assert [a["source"] for a in json.loads(rows[0][1])] == ["b"], rows
+
+
+def test_out_of_state_and_out_of_metro_zips_are_dropped():
+    from denver_events.geo import in_metro
+    def at(addr, **kw):
+        return in_metro(ev(title="x", address=addr, **kw))
+    assert not at("2111 S. 1st Ave, Cheyenne, Wyoming, 82007")
+    assert not at("5421 Johnson Dr, Mission, KS 66205, USA")
+    assert not at("3311 W County Road 54G, Laporte, CO, 80535")
+    assert not at("Missouri Gulch Road, Blackhawk, Colorado, 80422")
+    assert at("18300 W Alameda Pkwy, Morrison, CO 80465")          # Red Rocks
+    assert at("1317 14th St., Denver, DE, 80202")                   # feed's typo for CO
+    assert at("9755 Henderson Rd, Brighton, Colorado, 80601")

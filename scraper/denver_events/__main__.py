@@ -29,8 +29,12 @@ def main(argv=None):
         from .scenes import SCENES, rebuild
         con = sqlite3.connect(a.db)
         rebuild(con)
+        from datetime import datetime
+        from .normalize import TZ
+        today = datetime.now(TZ).date().isoformat()      # Denver's date, not the server's (often UTC)
         counts = dict(con.execute("SELECT es.scene, COUNT(*) FROM event_scenes es JOIN events e USING (id) "
-                                  "WHERE e.day >= date('now', 'localtime') GROUP BY es.scene"))
+                                  "WHERE e.day >= ? OR COALESCE(e.end, '') >= ? GROUP BY es.scene",
+                                  (today, today)))   # same rule as /api/scenes: ongoing runs count too
         group = None
         for s in SCENES:
             if s.group != group:
