@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from denver_events.adapters import aggregators, base, platforms, venues
+from denver_events.adapters import aggregators, base, platforms, underground, venues
 from denver_events.models import Source
 from denver_events.normalize import TZ
 from denver_events.sources import DENVER
@@ -160,3 +160,27 @@ def test_rollerderby_and_meetup_topic_jsonld():
     one = Source(s.key, s.name, s.homepage, s.adapter, s.platform, s.kind, config={"urls": [s.config["urls"][0]]})
     mt = check_events(list(base._jsonld_inner(ctx({"meetup.com": "meetup_topic.html"}), one)), 3)
     assert all("meetup.com" in e.url for e in mt)
+
+
+def test_meetup_group_apollo_state():
+    s = Source("mg", "Meetup groups", "https://www.meetup.com/", "meetup_groups", "x", config={"groups": ["colorado-furries"]})
+    evs = check_events(list(underground.meetup_groups(ctx({"meetup.com": "meetup_group.html"}, start=datetime(2026, 12, 4, tzinfo=TZ)), s)))
+    assert all("meetup.com/colorado-furries" in e.url for e in evs)
+    assert all("Hosted by Colorado Furries" in e.description for e in evs)
+    keys = [(e.title, e.start) for e in evs]
+    assert len(keys) == len(set(keys)), "the same session posted twice should be listed once"
+
+
+def test_nightly_ghost_tour_schedule():
+    s = Source("gt", "Ghost tours", "https://ghostcitytours.com/denver/", "nightly_tours", "x",
+               config={"urls": ["https://ghostcitytours.com/denver/ghosts-denver-tour/"]})
+    evs = check_events(list(underground.nightly_tours(ctx({"ghostcitytours": "ghosttour.html"}), s)), 1)
+    assert evs[0].start.hour >= 19 and evs[0].end and (evs[0].end - evs[0].start).days >= 30
+
+
+def test_songkick_strip_at_venue():
+    from denver_events.adapters.base import _ld_event
+    ld = {"@type": "MusicEvent", "name": "Kip Moore @ Ogden Theatre", "startDate": "2026-12-10T20:00:00-07:00",
+          "url": "https://www.songkick.com/concerts/1", "location": {"name": "Ogden Theatre", "address": {"streetAddress": "935 E Colfax Ave"}}}
+    ev = _ld_event(ld, src("songkick"))
+    assert ev.title == "Kip Moore" and ev.venue == "Ogden Theatre"

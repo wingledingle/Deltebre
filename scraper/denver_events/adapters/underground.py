@@ -144,3 +144,99 @@ def pdga(ctx: Ctx, src: Source) -> Iterator[Event]:
                 d += timedelta(days=1)
             continue
         yield Event(start=combine(d0, None), source_id=a["href"].rsplit("/", 1)[-1], **common)
+
+
+# --------------------------------------------------------------------------- Meetup scene groups
+def meetup_groups(ctx: Ctx, src: Source) -> Iterator[Event]:
+    """A Meetup group's upcoming events, read from the page's embedded Apollo state (no JSON-LD on group pages).
+    config: groups=[urlname, ...]."""
+    import json
+    from ..normalize import parse_dt
+    seen: set = set()   # organizers sometimes post the same session several times (5x "Wax & Pour" at one time)
+    for g in src.config["groups"]:
+        try:
+            html = ctx.http.get(f"https://www.meetup.com/{g}/events/?type=upcoming", ttl=12 * 3600)
+        except Exception as e:  # noqa: BLE001 - one dead group shouldn't sink the rest
+            ctx.warn(f"meetup group {g}: {e}")
+            continue
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+        if not m:
+            ctx.warn(f"meetup group {g}: no embedded data")
+            continue
+        state = (json.loads(m.group(1)).get("props", {}).get("pageProps", {}) or {}).get("__APOLLO_STATE__", {}) or {}
+        group_name = next((v.get("name", "") for k, v in state.items() if k.startswith("Group:")), "")
+        for k, e in state.items():
+            if not k.startswith("Event:") or e.get("isOnline") or e.get("eventType") == "ONLINE":
+                continue
+            if (e.get("status") or "").upper() in ("CANCELLED", "DRAFT", "PAST"):
+                continue
+            start = parse_dt(e.get("dateTime"))
+            if not start:
+                continue
+            key = (re.sub(r"\W+", "", (e.get("title") or "").lower()), start)
+            if key in seen:
+                continue
+            seen.add(key)
+            v = state.get((e.get("venue") or {}).get("__ref", ""), {}) or {}
+            if v.get("name", "").lower() in ("online event", "online"):
+                continue
+            addr = ", ".join(x for x in (v.get("address"), v.get("city"), (v.get("state") or "").upper()) if x)
+            fee = e.get("feeSettings") or {}
+            amount = fee.get("amount") if isinstance(fee, dict) else None
+            yield Event(
+                source=src.key, source_id=str(e.get("id")), title=e.get("title", ""), start=start,
+                end=parse_dt(e.get("endTime")), url=e.get("eventUrl") or f"https://www.meetup.com/{g}/events/",
+                description=clean_text(e.get("description") or "", 1500) + (f" (Hosted by {group_name}.)" if group_name else ""),
+                venue=clean_text(v.get("name") or ""), address=addr, lat=v.get("lat"), lng=v.get("lng") or v.get("lon"),
+                price_min=float(amount) if amount else None, price_max=float(amount) if amount else None,
+                price_text=f"${float(amount):g}" if amount else "",
+                is_free=False if amount else None,
+            )
+
+
+# --------------------------------------------------------------------------- nightly walking tours
+def nightly_tours(ctx: Ctx, src: Source) -> Iterator[Event]:
+    """Tours whose own page states a standing schedule ('Running nightly at 8 pm'). Listed once as an ongoing
+    event across the window, with the stated start time, instead of inventing 60 separate departures.
+    A tour whose page states no schedule is skipped."""
+    for url in src.config["urls"]:
+        raw = ctx.http.get(url, ttl=24 * 3600)
+        s = soup(raw)
+        for t in s(["script", "style"]):
+            t.decompose()
+        text = s.get_text(" ", strip=True)
+        h1 = s.find("h1")
+        m = re.search(r"\b(?:running|runs|offered)\s+nightly\s+at\s+(\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?)", text, re.I)
+        when = m.group(1).strip() if m else ""
+        title = h1.get_text(" ", strip=True) if h1 else ""
+        dur_ld = None
+        if not m:   # a machine-readable weekly schedule covering all seven days counts as nightly
+            from .base import iter_jsonld, _walk_events
+            for o in iter_jsonld(raw):
+                for e in _walk_events(o):
+                    for sch in e.get("eventSchedule") or []:
+                        if isinstance(sch, dict) and len(sch.get("byDay") or []) == 7 and sch.get("startTime"):
+                            when, title = sch["startTime"][:5], html_lib.unescape(e.get("name") or title)
+                            dm = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", sch.get("duration") or "")
+                            dur_ld = (int(dm.group(1) or 0) * 60 + int(dm.group(2) or 0)) if dm else None
+        if not (title and when):
+            ctx.warn(f"{url}: no stated nightly schedule")
+            continue
+        t0 = parse_time(when) if not re.fullmatch(r"\d\d:\d\d", when) else \
+            __import__("datetime").time(int(when[:2]), int(when[3:]))
+        mp = re.search(r"Meeting Point\s+(\d+[^.]*?,?\s*CO\s+\d{5})", text)
+        place = re.search(r"starts (?:at|in front of|outside) (?:the )?([A-Z][\w' ]{3,40}?)(?:,| at | located|\.)", text) \
+            or re.search(r"Meet @ ([A-Z][\w' ]{3,50}?)(?= [A-Z][a-z]+-|\s+\$| All| Adults| Family)", text)
+        dur = dur_ld or next((int(x) for x in re.findall(r"\b(\d{2,3})\s*(?:min|minutes)\b", text) if 30 <= int(x) <= 240), 90)
+        price = re.search(r"\$(\d{2,3})\b", text)
+        d0, d1 = ctx.start.date(), ctx.end.date()
+        start = combine(d0, t0)
+        yield Event(
+            source=src.key, title=clean_text(title), start=start,
+            end=combine(d1, t0) + timedelta(minutes=dur), url=url,
+            venue=clean_text(place.group(1)) if place else "", address=clean_text(mp.group(1)) if mp else "",
+            price_min=float(price.group(1)) if price else None, price_max=float(price.group(1)) if price else None,
+            description=f"Walking ghost tour, nightly at {when} (about {dur} minutes), per the operator's "
+                        f"page. Book a specific night on their site.",
+            is_free=False, tags=["nightly"], categories=["Learning & Talks"], source_id=url.rstrip("/").rsplit("/", 1)[-1],
+        )

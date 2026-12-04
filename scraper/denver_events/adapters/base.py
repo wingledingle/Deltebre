@@ -161,6 +161,9 @@ def _ld_event(o: dict, src: Source) -> Optional[Event]:
     ev = event_from_jsonld(o, src)
     if ev and cfg.get("venue_match") and not re.search(cfg["venue_match"], ev.venue or "", re.I):
         return None
+    if ev and cfg.get("strip_at_venue") and ev.venue:   # Songkick: "Kip Moore @ Ogden Theatre"
+        t = re.sub(r"\s+@\s+" + re.escape(ev.venue) + r".*$", "", ev.title, flags=re.I)
+        ev.title = re.sub(r"\s+@\s+[^@]{3,80}$", "", t) if t == ev.title else t
     if ev and cfg.get("home_team"):   # sports: keep home games, title them "Home vs. Away"
         home = (o.get("homeTeam") or {}).get("name", "")
         away = (o.get("awayTeam") or {}).get("name", "")
@@ -206,6 +209,27 @@ def _jsonld_inner(ctx: Ctx, src: Source) -> Iterator[Event]:
             if ev and (ev.url, ev.start) not in seen:
                 seen.add((ev.url, ev.start))
                 yield ev
+    if cfg.get("follow"):   # listing shows only some events in JSON-LD; each linked event page has its own
+        from urllib.parse import urljoin
+        links: list[str] = []
+        for u in urls:
+            for href in re.findall(r'href="([^"]+)"', ctx.http.get(u, ttl=6 * 3600)):
+                full = urljoin(u, href)
+                if re.search(cfg["follow"], full) and full not in links:
+                    links.append(full)
+        for full in links[: cfg.get("max_follow", 80)]:
+            try:
+                html = ctx.http.get(full, ttl=12 * 3600)
+            except Exception as e:  # noqa: BLE001
+                ctx.warn(f"follow {full}: {e}")
+                continue
+            for o in iter_jsonld(html):
+                ev = _ld_event(o, src)
+                if ev and not ev.url:
+                    ev.url = full
+                if ev and (ev.url, ev.start) not in seen:
+                    seen.add((ev.url, ev.start))
+                    yield ev
     if cfg.get("page_url"):
         for p in range(cfg.get("first_page", 2), cfg.get("max_pages", 5) + 1):
             try:

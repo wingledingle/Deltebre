@@ -97,7 +97,8 @@ SCENES: list[Scene] = [
     Scene("retrogaming", "Retro gaming / arcade", FANDOM, r"\b(retro gam\w*|arcade|pinball|n64|nintendo|sega|"
           r"8-?bit|chiptune)\b"),
     Scene("esports", "Esports / fighting games", FANDOM, r"\b(esports?|e-sports|smash bros|street fighter|tekken|"
-          r"fgc\b|tournament.*(gam|smash)|lan party|valorant|league of legends|fortnite)\b"),
+          r"fgc\b|tournament.*(gam|smash)|lan party|valorant|league of legends|fortnite|sf ?(6|mondays)|"
+          r"losers? bracket|fighting games?|guilty gear|mortal kombat)\b"),
     Scene("larp", "LARP", FANDOM, r"\b(larp\w*|live[- ]action role|boffer|foam (sword|combat)|belegarth|amtgard|dagorhir)\b"),
     Scene("steampunk", "Steampunk", FANDOM, r"\b(steampunk|victorian (ball|costume)|clockwork)\b"),
     Scene("renfaire", "Renaissance faire / medieval", FANDOM, r"\b(renaissance (faire|festival)|ren ?faire|medieval|"
@@ -171,7 +172,7 @@ SCENES: list[Scene] = [
     Scene("bikes", "Bike culture (fixed gear, Critical Mass, alleycats)", OUTDOOR, r"\b(critical mass|alley ?cat|"
           r"fixed gear|fixie|bike (party|ride|night|swap|polo)|group ride|cyclists?|cycling (club|social)|"
           r"bike kitchen|cranksgiving)\b"),
-    Scene("vanlife", "Van life / overlanding", OUTDOOR, r"\b(van ?life|overlanding|overland (expo|meet\w*)|camper van|off-?road (meet|rally)|"
+    Scene("vanlife", "Van life / overlanding", OUTDOOR, r"\b(van ?life|denvan|overlanding|overland (expo|meet\w*)|camper van|off-?road (meet|rally)|"
           r"4x4 (meet|club))\b"),
     Scene("discgolf", "Disc golf", OUTDOOR, r"\b(disc golf|frisbee golf|frolf|ultimate frisbee)\b"),
     Scene("derby", "Roller derby", OUTDOOR, r"\b(roller derby|derby (bout|double ?header|night))\b"),

@@ -35,6 +35,8 @@ ADAPTERS = {
     "nandesukan": conventions.nandesukan,
     "nineteenhz": underground.nineteenhz,
     "pdga": underground.pdga,
+    "meetup_groups": underground.meetup_groups,
+    "nightly_tours": underground.nightly_tours,
     "redrocks": venues.redrocks,
     "denverzoo": venues.denverzoo,
     "dcpa": venues.dcpa,
@@ -265,6 +267,7 @@ def run_source(src: Source, http: Http, start: datetime, end: datetime) -> dict:
             if re.fullmatch(r"\s*(tba|tbd|tba location|location tba|secret location|undisclosed( location)?|"
                             r"location (to be )?announced( later)?|announced (soon|later))\s*", ev.venue or "", re.I):
                 ev.venue = ""      # 19hz's secret-location raves: not a shared venue to merge or map on
+            ev.venue = re.sub(r",\s*denver(,?\s*co(lorado)?)?\s*$", "", ev.venue or "", flags=re.I)   # "Tracks, Denver"
             classify_price(ev, src)
             classify_categories(ev, src)
             for occ in _weekly_occurrences(ev, end, start):
