@@ -100,6 +100,9 @@
     }
     const w = (j.work || []).find((x) => !x.endDate) || (j.work || [])[0];
     if (w) { if (w.name || w.company) out.currentCompany = w.name || w.company; if (w.position) out.currentTitle = w.position; }
+    const yr = (d) => (String(d || '').match(/^(\d{4})/) || [])[1] || '';
+    out.education = (j.education || []).slice(0, 5).map((x) => ({ school: x.institution || '', degree: x.studyType || '', major: x.area || '', startYear: yr(x.startDate), endYear: yr(x.endDate) }));
+    out.jobs = (j.work || []).slice(0, 8).map((x) => ({ company: x.name || x.company || '', title: x.position || '', location: x.location || '', startYear: yr(x.startDate), endYear: yr(x.endDate) }));
     const e = (j.education || [])[0];
     if (e) { if (e.institution) out.school = e.institution; if (e.studyType) out.degree = e.studyType; if (e.area) out.major = e.area; }
     return out;

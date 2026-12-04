@@ -15,6 +15,10 @@
   .f .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
   .f .err { color: #dc2626; font-size: 12px; }
   textarea { min-height: 140px; }
+  .entry { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0; }
+  .entry .grid { grid-template-columns: 1fr 1fr 1fr; }
+  @media (max-width: 560px) { .entry .grid { grid-template-columns: 1fr; } }
+  .entry .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-weight: 600; }
   .ans { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
   @media (max-width: 560px) { .ans { grid-template-columns: 1fr; } }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; justify-content: center; align-items: center; }
@@ -40,6 +44,14 @@
   <p class="muted" style="margin-top:14px">Values taken from your resume are <span class="warn-text">highlighted orange</span> — check each one, then Save. Anything your resume doesn't say (like work authorization) you fill in once below.</p>
 
   <div id="fields"></div>
+
+  <h2>Education</h2>
+  <p class="muted">Most recent first. Used for education sections on application forms.</p>
+  <div id="edu"></div><button id="addEdu">+ Add education</button>
+
+  <h2>Work history</h2>
+  <p class="muted">Most recent first. Leave "End year" blank for your current job.</p>
+  <div id="jobs"></div><button id="addJob">+ Add job</button>
 
   <h2>Saved answers</h2>
   <p class="muted">Answers you saved with <b>Remember my answers</b> on an application. When another form asks the same question, the same answer is filled in (and shown as "From your saved answers" so you can check it). Written answers that mention a company are never reused.</p>

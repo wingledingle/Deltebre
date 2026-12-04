@@ -1,0 +1,66 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<form id="f">
+  <label for="first_name">First Name</label><input id="first_name">
+  <h3>Education</h3>
+  <div class="education--container" id="edu"></div>
+  <button type="button" id="addEdu">Add another</button>
+  <h3>Employment</h3>
+  <div class="employment--container" id="emp"></div>
+  <button type="button" id="addEmp">Add another</button>
+  <label for="ln">LinkedIn Profile</label><input id="ln">
+  <button type="submit">Submit application</button>
+</form>
+<script>
+window.submitted = false;
+document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.submitted = true; });
+const SCHOOLS = ['Aalborg University', 'Aalto University', 'Abertay University', 'Abilene Christian University', 'Acadia University',
+  'University of London', 'University of Texas at Austin', 'University of Texas at Dallas', 'Texas A&M University'];
+const DEGREES = ["Associate's Degree", "Bachelor's Degree", 'Doctor of Philosophy (Ph.D.)', "Master's Degree", 'Master of Business Administration (M.B.A.)', 'High School', 'Other'];
+const DISCIPLINES = ['Accounting', 'Computer Science', 'Mathematics', 'Physics'];
+let uid = 0;
+// A react-select-like searchable dropdown: shows the first 5 options until you type.
+function combo(id, label, options) {
+  const w = document.createElement('div');
+  w.className = 'select';
+  w.innerHTML = `<label id="${id}-label" for="${id}">${label}</label><div class="select-shell"><div class="control"><span class="value"></span>
+    <input id="${id}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="${id}-label" aria-controls="${id}-list"></div>
+    <div id="${id}-list" role="listbox"></div></div>`;
+  const input = w.querySelector('input'), list = w.querySelector('[role=listbox]'), val = w.querySelector('.value');
+  const show = () => {
+    const q = input.value.toLowerCase();
+    const hits = options.filter((o) => o.toLowerCase().includes(q)).slice(0, q ? 50 : 5);
+    list.innerHTML = hits.map((o) => `<div role="option">${o}</div>`).join('');
+    input.setAttribute('aria-expanded', 'true');
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') show(); if (e.key === 'Escape') { list.innerHTML = ''; input.setAttribute('aria-expanded', 'false'); } });
+  input.addEventListener('mousedown', show);
+  input.addEventListener('input', show);
+  list.addEventListener('click', (e) => { const o = e.target.closest('[role=option]'); if (!o) return; val.textContent = o.textContent; input.value = ''; list.innerHTML = ''; input.setAttribute('aria-expanded', 'false'); });
+  return w;
+}
+function years(id, label) {
+  const w = document.createElement('div');
+  let opts = '<option value="">Year</option>';
+  for (let y = 2026; y >= 1990; y--) opts += `<option>${y}</option>`;
+  w.innerHTML = `<label for="${id}">${label}</label><select id="${id}">${opts}</select>`;
+  return w;
+}
+function addEdu() {
+  const i = document.querySelectorAll('#edu > .entry').length;
+  const d = document.createElement('div'); d.className = 'entry';
+  d.append(combo(`school--${i}`, 'School', SCHOOLS), combo(`degree--${i}`, 'Degree', DEGREES), combo(`discipline--${i}`, 'Discipline', DISCIPLINES),
+    years(`edu-start-year--${i}`, 'Start date year'), years(`edu-end-year--${i}`, 'End date year'));
+  document.getElementById('edu').append(d);
+}
+function addEmp() {
+  const i = document.querySelectorAll('#emp > .entry').length;
+  const d = document.createElement('div'); d.className = 'entry';
+  d.innerHTML = `<label for="company-name--${i}">Company name</label><input id="company-name--${i}">
+    <label for="title--${i}">Title</label><input id="title--${i}">`;
+  d.append(years(`emp-start-year--${i}`, 'Start date year'), years(`emp-end-year--${i}`, 'End date year'));
+  document.getElementById('emp').append(d);
+}
+addEdu(); addEmp();
+document.getElementById('addEdu').onclick = addEdu;
+document.getElementById('addEmp').onclick = addEmp;
+</script></body></html>

@@ -22,7 +22,7 @@
   function build() {
     const groups = {};
     for (const f of [...F.FIELDS, ...EXTRA]) {
-      if (f.kind === 'file') continue;
+      if (f.kind === 'file' || f.group === 'Education') continue;
       (groups[f.group] = groups[f.group] || []).push(f);
     }
     $('fields').innerHTML = Object.entries(groups).map(([g, list]) => `
@@ -38,13 +38,45 @@
     document.querySelectorAll('.f input, .f select').forEach((el) => el.addEventListener('input', () => el.closest('.f').classList.remove('imported')));
   }
 
+  // ----- Education & work-history lists -----
+  const ENTRY_UI = {
+    edu: { box: 'edu', name: 'Education', fields: [['school', 'School'], ['degree', 'Degree'], ['major', 'Field of study'], ['startYear', 'Start year'], ['endYear', 'End year']] },
+    job: { box: 'jobs', name: 'Job', fields: [['company', 'Company'], ['title', 'Job title'], ['location', 'Location'], ['startYear', 'Start year'], ['endYear', 'End year']] },
+  };
+  const escA = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function renderEntries(type, list) {
+    const ui = ENTRY_UI[type];
+    $(ui.box).innerHTML = list.map((e, i) => `<div class="entry" data-type="${type}" data-i="${i}">
+      <div class="top"><span>${ui.name} ${i + 1}</span><button class="rm">Remove</button></div>
+      <div class="grid">${ui.fields.map(([k, t]) => `<div><label>${t}</label>${k === 'degree'
+        ? `<select data-k="degree"><option value=""></option>${Object.keys(F.DEGREES).map((d) => `<option${norm(d) === norm(e.degree) || F.aliasesFor('degree', e.degree || '').includes(norm(d)) ? ' selected' : ''}>${escA(d)}</option>`).join('')}</select>`
+        : `<input data-k="${k}" value="${escA(e[k])}"${/Year/.test(k) ? ' inputmode="numeric" maxlength="4" placeholder="YYYY"' : ''}>`}</div>`).join('')}</div></div>`).join('');
+    $(ui.box).querySelectorAll('.rm').forEach((b) => { b.onclick = () => { const cur = readEntries(type); cur.splice(+b.closest('.entry').dataset.i, 1); renderEntries(type, cur); }; });
+  }
+  const norm = F.norm;
+  function readEntries(type) {
+    return [...$(ENTRY_UI[type].box).querySelectorAll('.entry')].map((d) => {
+      const e = {};
+      d.querySelectorAll('[data-k]').forEach((el) => { e[el.dataset.k] = el.value.trim(); });
+      return e;
+    });
+  }
+
   function read() {
     const p = {};
     document.querySelectorAll('.f[data-key]').forEach((d) => { p[d.dataset.key] = $('f_' + d.dataset.key).value.trim(); });
+    p.education = readEntries('edu').filter((e) => Object.values(e).some(Boolean));
+    p.jobs = readEntries('job').filter((e) => Object.values(e).some(Boolean));
     return p;
   }
   function write(p) {
-    for (const [k, v] of Object.entries(p || {})) { const el = $('f_' + k); if (el) el.value = v; }
+    p = p || {};
+    for (const [k, v] of Object.entries(p)) { const el = $('f_' + k); if (el && typeof v === 'string') el.value = v; }
+    let edu = Array.isArray(p.education) ? p.education : [];
+    if (!edu.length && (p.school || p.degree || p.major)) edu = [{ school: p.school || '', degree: p.degree || '', major: p.major || '' }];
+    renderEntries('edu', edu.length ? edu : [{}]);
+    renderEntries('job', Array.isArray(p.jobs) && p.jobs.length ? p.jobs : [{}]);
   }
 
   function validate(p) {
@@ -56,6 +88,9 @@
     }
     if (p.linkedin && !/linkedin\.com/i.test(p.linkedin)) errs.linkedin = 'Should be a linkedin.com URL.';
     if (p.github && !/github\.com/i.test(p.github)) errs.github = 'Should be a github.com URL.';
+    for (const e of [...(p.education || []), ...(p.jobs || [])]) {
+      for (const y of [e.startYear, e.endYear]) if (y && !/^(19|20)\d\d$/.test(y)) errs._years = 'Years must be 4 digits, like 2019.';
+    }
     if ((p.workAuthorized || p.needsSponsorship) && !p.authCountries) errs.authCountries = 'Needed so eligibility answers are only used for the right country.';
     return errs;
   }
@@ -66,7 +101,8 @@
     const errs = validate(p);
     document.querySelectorAll('.f .err').forEach((e) => { e.textContent = ''; });
     for (const [k, msg] of Object.entries(errs)) { const d = document.querySelector(`.f[data-key="${k}"] .err`); if (d) d.textContent = msg; }
-    if (Object.keys(errs).length) { $('saved').textContent = 'Fix the highlighted fields first.'; $('saved').className = 'warn-text'; return; }
+    if (errs._years) $('saved').textContent = errs._years;
+    if (Object.keys(errs).length) { if (!errs._years) $('saved').textContent = 'Fix the highlighted fields first.'; $('saved').className = 'warn-text'; return; }
     const pending = document.querySelectorAll('.f.imported').length;
     await chrome.storage.local.set({ profile: p, resumeFile });
     document.querySelectorAll('.f.imported').forEach((d) => d.classList.remove('imported'));
@@ -77,7 +113,15 @@
 
   function applySuggestions(s, source) {
     let n = 0;
+    for (const [type, key] of [['edu', 'education'], ['job', 'jobs']]) {
+      if (!Array.isArray(s[key]) || !s[key].length) continue;
+      if (readEntries(type).some((e) => Object.values(e).some(Boolean))) continue; // never overwrite
+      renderEntries(type, s[key]);
+      $(ENTRY_UI[type].box).querySelectorAll('.entry').forEach((d) => d.classList.add('imported', 'f'));
+      n += s[key].length;
+    }
     for (const [k, v] of Object.entries(s)) {
+      if (Array.isArray(v)) continue;
       const el = $('f_' + k);
       if (!el || !v || el.value.trim()) continue; // never overwrite what the user typed
       el.value = v;
@@ -124,6 +168,8 @@
   }
 
   $('save').onclick = save;
+  $('addEdu').onclick = () => renderEntries('edu', [...readEntries('edu'), {}]);
+  $('addJob').onclick = () => renderEntries('job', [...readEntries('job'), {}]);
   $('importText').onclick = () => applySuggestions(I.fromText($('paste').value), 'the pasted text');
   $('importJsonBtn').onclick = () => $('importJson').click();
   $('importJson').onchange = async (e) => {

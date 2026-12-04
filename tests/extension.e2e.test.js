@@ -202,3 +202,32 @@ test('answer bank through the real extension: saved to storage, reused on the ne
   assert.equal((await worker.evaluate(() => chrome.storage.local.get('answers'))).answers.length, 1);
   await opt.close();
 });
+
+test('profile page: education and work-history lists save, including degree choice', async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ profile: { firstName: 'Ada', email: 'ada@example.com', school: 'Old School', degree: 'BSc' }, answers: [] }));
+  const page = await ctx.newPage();
+  await page.goto(`chrome-extension://${extId}/options.html`);
+  await page.waitForSelector('#edu .entry');
+  // Older single-school profiles are carried into the list, with "BSc" recognized as Bachelor's.
+  assert.equal(await page.inputValue('#edu .entry [data-k=school]'), 'Old School');
+  assert.equal(await page.inputValue('#edu .entry [data-k=degree]'), "Bachelor's");
+  await page.click('#addEdu');
+  const second = page.locator('#edu .entry').nth(1);
+  await second.locator('[data-k=school]').fill('University of Texas at Austin');
+  await second.locator('[data-k=degree]').selectOption("Master's");
+  await second.locator('[data-k=endYear]').fill('2018');
+  await page.locator('#jobs .entry [data-k=company]').fill('Engines Ltd');
+  await page.locator('#jobs .entry [data-k=title]').fill('Staff Engineer');
+  await page.click('#save');
+  assert.match(await page.textContent('#saved'), /Saved/);
+  const { profile } = await worker.evaluate(() => chrome.storage.local.get('profile'));
+  assert.equal(profile.education.length, 2);
+  assert.equal(profile.education[1].degree, "Master's");
+  assert.equal(profile.education[1].endYear, '2018');
+  assert.deepEqual(profile.jobs, [{ company: 'Engines Ltd', title: 'Staff Engineer', location: '', startYear: '', endYear: '' }]);
+  // Bad year is refused.
+  await page.locator('#jobs .entry [data-k=startYear]').fill('19');
+  await page.click('#save');
+  assert.match(await page.textContent('#saved'), /4 digits/);
+  await page.close();
+});

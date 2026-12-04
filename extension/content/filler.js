@@ -343,7 +343,85 @@
   // ---------- saved answers ----------
 
   const ANSWER_DEF = { key: '__answer', title: 'Saved answer', kind: 'text', multi: true };
-  const getDef = (k) => (k === '__answer' ? ANSWER_DEF : F.byKey[k]);
+  const getDef = (k) => (k === '__answer' ? ANSWER_DEF
+    : /^(edu|job):/.test(k) ? { key: k, title: entryTitle(k), kind: 'text', multi: false } : F.byKey[k]);
+
+  // ---------- repeating sections: education & work history ----------
+
+  const ENTRY_NAMES = { school: 'school', degree: 'degree', major: 'field of study', startYear: 'start year', endYear: 'end year',
+    company: 'company', title: 'job title', location: 'location' };
+  function entryTitle(k) {
+    const [type, field, idx] = k.split(':');
+    return `${type === 'edu' ? 'Education' : 'Job'} #${+idx + 1} ${ENTRY_NAMES[field] || field}`;
+  }
+
+  /** Which kind of repeating section (education / job) this control sits in, and which field it is. */
+  function entryContext(c) {
+    if (c.kind === 'file' || c.kind === 'radio' || c.kind === 'buttons') return null;
+    const labelCore = normCore(c.label);
+    if (!labelCore) return null;
+    let type = null;
+    for (let a = c.el.parentElement, i = 0; a && i < 10 && !a.matches('form, body'); a = a.parentElement, i++) {
+      const sig = norm((typeof a.className === 'string' ? a.className : '') + ' ' + (a.id || '') + ' ' + (a.getAttribute('data-automation-id') || ''));
+      if (F.SECTION_HINT.edu.test(sig)) { type = 'edu'; break; }
+      if (F.SECTION_HINT.job.test(sig)) { type = 'job'; break; }
+    }
+    if (!type) {
+      const attrs = norm(attrStrings(c.el).join(' '));
+      if (/\b(school|degree|discipline|educat\w*)\b/.test(attrs)) type = 'edu';
+      else if (/\b(employ\w*|employer|experience)\b/.test(attrs)) type = 'job';
+    }
+    if (!type) {
+      const ctx = norm(sectionContext(c.el));
+      if (/\beducation\b/.test(ctx)) type = 'edu';
+      else if (/\b(employment|work experience|work history|experience)\b/.test(ctx)) type = 'job';
+    }
+    if (!type) return null;
+    const field = Object.keys(F.ENTRY_FIELDS[type]).find((f) => F.ENTRY_FIELDS[type][f].some((r) => r.test(labelCore)));
+    return field ? { type, field } : null;
+  }
+
+  function entryList(profile, type) {
+    const list = Array.isArray(profile[type === 'edu' ? 'education' : 'jobs']) ? profile[type === 'edu' ? 'education' : 'jobs'] : [];
+    const cleaned = list.filter((e) => e && Object.values(e).some((v) => String(v || '').trim()));
+    if (!cleaned.length) {
+      // Older profiles: single most-recent school / current job.
+      if (type === 'edu' && (profile.school || profile.degree || profile.major)) return [{ school: profile.school, degree: profile.degree, major: profile.major }];
+      if (type === 'job' && (profile.currentCompany || profile.currentTitle)) return [{ company: profile.currentCompany, title: profile.currentTitle }];
+    }
+    return cleaned;
+  }
+
+  function entryValue(profile, ent) {
+    const e = entryList(profile, ent.type)[ent.idx];
+    return e && e[ent.field] != null ? String(e[ent.field]).trim() : '';
+  }
+
+  /** Click the section's "Add another" button until the form has as many entries as the profile. */
+  async function addEntriesIfNeeded(profile) {
+    for (const type of ['edu', 'job']) {
+      const want = entryList(profile, type).length;
+      for (let n = 0; n < 4; n++) {
+        const ents = gatherControls(document).filter((c) => c.entry && c.entry.type === type);
+        if (!ents.length) break;
+        const first = type === 'edu' ? 'school' : 'company';
+        const have = ents.filter((c) => c.entry.field === first).length;
+        if (have >= want) break;
+        const last = ents[ents.length - 1].el;
+        // The first "Add another" button after this section's last field, with no other field in between.
+        const all = gatherControls(document);
+        const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const btn = [...document.querySelectorAll('button, [role=button], a')]
+          .filter((b) => isVisible(b) && after(last, b) &&
+            /^\+?\s*add (another|more|an?)?\s*(education|school|degree|employment|experience|position|job|role)?$/i.test((b.textContent || b.getAttribute('aria-label') || '').trim()))
+          .find((b) => !all.some((c) => after(last, c.el) && after(c.el, b)));
+        if (!btn) break;
+        clickLikeUser(btn);
+        await settle(2500, 300);
+      }
+    }
+  }
+
   const COMPANY_TOKEN = 'xcompanyx';
 
   /** The hiring company's short name, from the URL of the application. */
@@ -391,6 +469,11 @@
     const v = profile[key];
     if (key === 'fullName' && !v && profile.firstName && profile.lastName) return `${profile.firstName} ${profile.lastName}`.trim();
     if (key === 'location' && !v && profile.city) return [profile.city, profile.state].filter(Boolean).join(', ');
+    if (!v && ['school', 'degree', 'major'].includes(key)) { const e = entryList(profile, 'edu')[0]; return e && e[key] ? String(e[key]).trim() : ''; }
+    if (!v && (key === 'currentCompany' || key === 'currentTitle')) {
+      const j = entryList(profile, 'job')[0];
+      if (j && !j.endYear) return String(j[key === 'currentCompany' ? 'company' : 'title'] || '').trim();
+    }
     return v == null ? '' : String(v).trim();
   }
 
@@ -435,15 +518,22 @@
     return `Depends on where this job is. Your profile's answer covers ${mine.join(', ')} — answer it yourself, or tick "I only apply to jobs in these countries" in your profile.`;
   }
 
+  /** "The University of Texas at Austin" == "University of Texas - Austin" == "University of Texas, Austin". */
+  function schoolNorm(t) {
+    return norm(String(t).replace(/\s+(at|-|–|—)\s+/gi, ' ').replace(/,/g, ' ')).replace(/^the /, '');
+  }
+
   /** Choose exactly one option text for a profile value. `texts` are the visible option labels. */
   function pickOption(texts, key, value, profile) {
     let hits;
     if (getDef(key).kind === 'yesno') {
       hits = texts.map((t, i) => [t, i]).filter(([t]) => yesNoOf(t) === value);
     } else {
-      const aliases = new Set(F.aliasesFor(key, value));
+      const aliases = new Set(F.aliasesFor(/^edu:degree:/.test(key) ? 'degree' : key, value));
+      const isSchool = /(^|:)school(:|$)/.test(key);
       hits = texts.map((t, i) => [t, i]).filter(([t]) => {
         if (aliases.has(norm(t))) return true;
+        if (isSchool && schoolNorm(t) === schoolNorm(value)) return true;
         if (key === 'country') {
           // Phone-style country lists: "United States +1" / "United States (+1)".
           const m = t.match(/\(?\+\s?(\d{1,4})\)?\s*$/);
@@ -585,8 +675,20 @@
     }
     const undoTyping = () => { if (typed) { rawSet(el, ''); el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' })); } };
     if (!opts) { undoTyping(); close(); return { reason: `Couldn't open the options list — please choose "${value}" yourself.` }; }
-    const pick = pickOption(opts.map((o) => textOf(o) || o.textContent.trim()), k, value, profile);
-    if (pick.index == null) { undoTyping(); close(); return { reason: pick.reason }; }
+    let pick = pickOption(opts.map((o) => textOf(o) || o.textContent.trim()), k, value, profile);
+    if (pick.index == null && !typed && getDef(k).kind !== 'yesno') {
+      // Long lists (schools) only show the first few options until you type.
+      typed = true;
+      typeLikeUser(el, /(^|:)school(:|$)/.test(k) ? String(value).replace(/^the\s+/i, '').split(/\s+(?:at|-|–|—)\s+|,/i)[0] : value);
+      await sleep(300);
+      opts = await waitFor(() => { const o = visibleOptions(el, before); return o.length ? o : null; }, 4000);
+      if (opts) {
+        await sleep(400);
+        opts = visibleOptions(el, before);
+        pick = pickOption(opts.map((o) => textOf(o) || o.textContent.trim()), k, value, profile);
+      }
+    }
+    if (!opts || pick.index == null) { undoTyping(); close(); return { reason: pick.reason || `No option exactly matching "${value}" — please choose.` }; }
     const target = opts[pick.index];
     clickLikeUser(target);
     await sleep(250);
@@ -749,8 +851,15 @@
       } else {
         c.required = isRequired(c.el, c.label) || /required/i.test(c.labelEl && typeof c.labelEl.className === 'string' ? c.labelEl.className : '');
       }
+      c.entry = entryContext(c);
       c.display = (c.label || c.placeholder || c.el.getAttribute('name') || '(unlabeled field)')
         .replace(/[*✱∗⁎＊✲✳†]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    }
+    const seen = {};
+    for (const c of controls) {
+      if (!c.entry) continue;
+      const k = c.entry.type + ':' + c.entry.field;
+      c.entry.idx = seen[k] = (seen[k] == null ? 0 : seen[k] + 1);
     }
     return controls;
   }
@@ -838,12 +947,25 @@
         controls = gatherControls(document);
       }
 
-      // ---- 2. everything else ----
+      // ---- 2. make room for every education / job entry in the profile ----
+      await addEntriesIfNeeded(profile);
+      controls = gatherControls(document);
+
+      // ---- 3. everything else ----
       for (const c of controls) {
         if (c.kind === 'file' && [...handledFiles].includes(c.el)) continue;
-        const cls = classify(c);
+        let cls = classify(c);
         let k = cls.key;
         let value;
+        if (c.entry && cls.status !== 'policy') {
+          k = `${c.entry.type}:${c.entry.field}:${c.entry.idx}`;
+          value = entryValue(profile, c.entry);
+          if (!value) {
+            if (c.required && isEmpty(c)) push(c, 'warn', `Required — ${entryTitle(k)} is empty in your profile.`);
+            continue;
+          }
+          cls = { key: k };
+        }
         if (!k) {
           if (cls.status !== 'unknown') { push(c, cls.status, cls.reason); continue; }
           if (c.label && normCore(c.label).length >= 3 && c.kind !== 'file') askable.push(c);
@@ -863,8 +985,8 @@
           continue;
         }
 
-        if (k === '__answer') {
-          // value already set from the answer bank
+        if (k === '__answer' || /^(edu|job):/.test(k)) {
+          // value already set (answer bank / education & work-history entry)
         } else if (def.kind === 'yesno') {
           value = String(profile[k] || '').toLowerCase();
           if (value !== 'yes' && value !== 'no') { push(c, 'warn', `"${def.title}" isn't answered in your profile.`); continue; }

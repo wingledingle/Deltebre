@@ -50,6 +50,21 @@ The rules it follows:
   The exception is "Confirm email".
 - **Undo** clears everything it filled.
 
+## Education & work history
+
+Add your schools and jobs on the profile page (most recent first). On forms with education or employment
+sections, the 1st block gets your 1st entry, the 2nd block your 2nd, and so on. If you have more entries than
+blocks, it clicks the form's **Add another** button.
+
+- **Degree** is picked from a list on your profile ("Bachelor's", "Master's"…), so it can be matched to each
+  form's wording ("Bachelor's Degree", "B.S.", …).
+- **School**: it searches the form's list and accepts only the one entry that is the same school.
+  "University of Texas at Austin" matches "University of Texas - Austin", but "University of London"
+  doesn't match "Goldsmiths, University of London", so you'd be asked to choose.
+- Verified live on Discord's Greenhouse form (school, degree, discipline, two education blocks). Employment
+  sections are tested on a copy of Greenhouse's layout only. Live Greenhouse forms with employment sections
+  (Coinbase, Dropbox) block automated browsers, so they couldn't be checked.
+
 ## Saved answers (answer once, reuse everywhere)
 
 Questions your profile doesn't cover ("Have you worked here before?", "How did you hear about us?", notice
@@ -65,8 +80,9 @@ panel. The next form that asks the same question gets the same answer, labelled 
 
 ## What it does *not* do (yet)
 
-- **Repeating work-history and education sections** (Workday's "My Experience" pages, for example).
-  It leaves these for you rather than risk putting the wrong job in the wrong slot.
+- **Work history on Workday, Taleo and SuccessFactors.** These need an account per company, so they
+  haven't been tested live. Education and work-history sections on Greenhouse-style forms are supported
+  (see below).
 - **Custom dropdowns** built from `<div>`s (react-select, Workday's prompt widgets). Only native
   `<select>` and radio buttons are chosen automatically. Custom ones are flagged.
 - **Free-text questions** ("Why do you want to work here?").

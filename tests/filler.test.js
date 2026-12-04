@@ -137,6 +137,7 @@ test('Traps: never fills the wrong thing', async () => {
   assert.equal(item('Resume').status, 'warn');
   assert.match(item('Resume').message, /Couldn't confirm/);
   assert.equal(await val('#reloc'), '', 'relocation assistance is not willingness to relocate');
+  assert.equal(await val('#reloc2'), '', '"based in OR willing to relocate" depends on where you live too');
   assert.equal(await val('#race'), '');
   assert.equal(await val('#dis'), '');
   assert.equal(item('Race / Ethnicity').status, 'policy');
@@ -205,6 +206,50 @@ test('Location search boxes: a place that is not offered is flagged, never appro
   const { page, val, item } = await fill('places.html?only=lever', { ...PROFILE, city: 'Austin', state: 'NV', location: '' });
   assert.equal(await val('#location-input'), '');
   assert.match(item('Current location').message, /No suggestion matched/);
+  await page.close();
+});
+
+const HISTORY = {
+  ...PROFILE,
+  education: [
+    { school: 'University of Texas at Austin', degree: "Master's", major: 'Computer Science', startYear: '2016', endYear: '2018' },
+    { school: 'University of London', degree: "Bachelor's", major: 'Mathematics', startYear: '2012', endYear: '2016' },
+  ],
+  jobs: [
+    { company: 'Engines Ltd', title: 'Staff Engineer', startYear: '2019', endYear: '' },
+    { company: 'Difference Co', title: 'Engineer', startYear: '2016', endYear: '2019' },
+  ],
+};
+
+test('Education & work history: fills every entry, adding blocks as needed', async () => {
+  const { page, val, item, summary } = await fill('history.html', HISTORY);
+  const shown = (id) => page.$eval(`#${id}`, (e) => e.closest('.select').querySelector('.value').textContent);
+  assert.equal(await shown('school--0'), 'University of Texas at Austin', 'found by typing (not in the first 5)');
+  assert.equal(await shown('degree--0'), "Master's Degree");
+  assert.equal(await shown('discipline--0'), 'Computer Science');
+  assert.equal(await val('#edu-start-year--0'), '2016');
+  assert.equal(await val('#edu-end-year--0'), '2018');
+  assert.equal(await shown('school--1'), 'University of London', 'second block was added');
+  assert.equal(await shown('degree--1'), "Bachelor's Degree");
+  assert.equal(await val('#company-name--0'), 'Engines Ltd');
+  assert.equal(await val('#title--0'), 'Staff Engineer');
+  assert.equal(await val('#emp-start-year--0'), '2019');
+  assert.equal(await val('#emp-end-year--0'), '', 'current job: no end year');
+  assert.equal(await val('#company-name--1'), 'Difference Co');
+  assert.equal(await val('#emp-end-year--1'), '2019');
+  assert.equal(await page.$$eval('#edu > .entry', (e) => e.length), 2, 'no extra blocks');
+  assert.equal(await page.evaluate(() => window.submitted), false);
+  assert.equal(summary.items.filter((i) => i.status === 'warn').length, 0, JSON.stringify(summary.items.filter((i) => i.status === 'warn')));
+  void item;
+  await page.close();
+});
+
+test('Education: a degree or school that is not offered is flagged, never approximated', async () => {
+  const { page, item } = await fill('history.html', { ...HISTORY, education: [{ school: 'University of Texas', degree: 'MD', major: 'Basket Weaving' }], jobs: [] });
+  assert.equal(await page.$eval('#school--0', (e) => e.closest('.select').querySelector('.value').textContent), '', '"University of Texas" is ambiguous');
+  assert.equal(item('School').status, 'warn');
+  assert.equal(item('Degree').status, 'warn');
+  assert.equal(item('Discipline').status, 'warn');
   await page.close();
 });
 

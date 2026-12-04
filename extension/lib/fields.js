@@ -118,7 +118,7 @@
     { key: 'school', title: 'School (most recent)', group: 'Education', kind: 'text', optional: true,
       label: [/^(school|university|college|institution)( name)?$/, /^school university$/],
       attr: [/^(school|university|institution)( name)?$/] },
-    { key: 'degree', title: 'Degree', group: 'Education', kind: 'text', optional: true,
+    { key: 'degree', title: 'Degree', group: 'Education', kind: 'text', optional: true, choices: "High school,Associate's,Bachelor's,Master's,MBA,PhD,MD,JD,Engineer's",
       label: [/^degree( type)?$/], attr: [/^degree$/] },
     { key: 'major', title: 'Major / field of study', group: 'Education', kind: 'text', optional: true,
       label: [/^(major|field of study|area of study|discipline|concentration)$/],
@@ -134,10 +134,33 @@
       question: [/\b(at least|over|older than) 18\b/, /\b18 years (of age )?or older\b/, /\b18 or older\b/] },
     { key: 'willingToRelocate', title: 'Willing to relocate?', group: 'Eligibility', kind: 'yesno', optional: true,
       question: [/\b(willing|open|able) to relocate\b/],
-      not: [/assistance/, /package/] },
+      // "Are you based in X or willing to relocate?" also depends on where you live: not answerable from this alone.
+      not: [/assistance/, /package/, /\b(based|located|live|living|reside|residing)\b/] },
 
     { key: 'resume', title: 'Resume file', group: 'Files', kind: 'file' },
   ];
+
+  /** Fields inside a repeating education or work-history entry ("School", "Company name", ...). */
+  const ENTRY_FIELDS = {
+    edu: {
+      school: [/^(school|university|college|institution)( name)?$/, /^school university$/],
+      degree: [/^degree( type| level)?$/],
+      major: [/^(major|field of study|area of study|discipline|concentration|subject)$/],
+      startYear: [/^start (date )?year$/, /^from year$/],
+      endYear: [/^(end|graduation|completion) (date )?year$/, /^to year$/, /^year (of graduation|graduated)$/],
+    },
+    job: {
+      company: [/^(company|employer|organization|organisation)( name)?$/],
+      title: [/^(job )?title$/, /^(position|role)( title)?$/],
+      location: [/^(job |work )?location$/],
+      startYear: [/^start (date )?year$/, /^from year$/],
+      endYear: [/^end (date )?year$/, /^to year$/],
+    },
+  };
+  const SECTION_HINT = {
+    edu: /\b(educat\w*|school|academic|degree)\b/,
+    job: /\b(employ\w*|experience|work history|positions?|jobs?)\b/,
+  };
 
   /** Questions we never answer automatically, even if a value could be guessed. */
   const NEVER_FILL = [
@@ -183,10 +206,28 @@
   };
 
   /** All normalized spellings that mean the same thing as `value` for the given key. */
+  // Degree levels, as offered on the profile page, and the ways application forms spell them.
+  const DEGREES = {
+    "High school": ['high school', 'high school diploma', 'secondary school', 'ged', 'high school or equivalent'],
+    "Associate's": ['associate s', 'associates', 'associate', 'associate s degree', 'associates degree', 'associate degree', 'aa', 'as', 'a a', 'a s'],
+    "Bachelor's": ['bachelor s', 'bachelors', 'bachelor', 'bachelor s degree', 'bachelors degree', 'bachelor degree', 'ba', 'bs', 'bsc', 'b a', 'b s', 'b sc', 'bachelor of arts', 'bachelor of science', 'undergraduate degree'],
+    "Master's": ['master s', 'masters', 'master', 'master s degree', 'masters degree', 'master degree', 'ms', 'msc', 'ma', 'm s', 'm a', 'm sc', 'master of science', 'master of arts'],
+    'MBA': ['mba', 'm b a', 'master of business administration', 'master of business administration m b a'],
+    'PhD': ['phd', 'ph d', 'doctorate', 'doctoral degree', 'doctor of philosophy', 'doctor of philosophy ph d'],
+    'MD': ['md', 'm d', 'doctor of medicine', 'doctor of medicine m d'],
+    'JD': ['jd', 'j d', 'juris doctor', 'juris doctor j d'],
+    "Engineer's": ['engineer s degree', 'engineers degree', 'engineer s'],
+  };
+
   function aliasesFor(key, value) {
     const v = norm(value);
     if (!v) return [];
     const out = new Set([v]);
+    if (key === 'degree') {
+      for (const [name, list] of Object.entries(DEGREES)) {
+        if (norm(name) === v || list.includes(v)) { out.add(norm(name)); list.forEach((x) => out.add(x)); }
+      }
+    }
     if (key === 'country') {
       for (const group of COUNTRY_ALIASES) if (group.includes(v)) group.forEach((g) => out.add(g));
     }
@@ -220,7 +261,7 @@
   }
 
   const api = {
-    FIELDS, NEVER_FILL, OTHER_PERSON_CONTEXT, PERSONAL_KEYS, US_STATES, COUNTRY_ALIASES,
+    FIELDS, NEVER_FILL, OTHER_PERSON_CONTEXT, ENTRY_FIELDS, SECTION_HINT, DEGREES, PERSONAL_KEYS, US_STATES, COUNTRY_ALIASES,
     norm, normCore, digits, aliasesFor, countriesMentioned, canonicalCountry,
     byKey: Object.fromEntries(FIELDS.map((f) => [f.key, f])),
   };
